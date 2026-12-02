@@ -69,7 +69,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -154,6 +154,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnSwitch = mkButton("تبديل الكاميرا: الخلفية", "تبديل الكاميرا بين الخلفية والأمامية. الآن الخلفية", v -> switchCamera());
         btnMode = mkButton("الوضع: أنا (وجه وزاوية)", "تبديل الوضع. الآن وضع أنا، توجيه الوجه والزاوية", v -> switchMode());
         btnSelfie = mkButton("وضع السيلفي: مقفول", "وضع السيلفي. يفتح الكاميرا الأمامية ويوجهك لحد ما وشك يتظبط، وبعدين يعد تلاتة ويصور. الآن مقفول", v -> toggleSelfie());
+        btnGroup = mkButton("وضع الصورة الجماعية: مقفول", "وضع الصورة الجماعية. يقولك لما الكل يبقى في الكادر، أو مين مقطوع من أنهي ناحية. الآن مقفول", v -> toggleGroup());
         btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
         btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
@@ -184,9 +185,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
@@ -389,6 +391,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(p);
         } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
+    }
+
+    void toggleGroup() {
+        groupOn = !groupOn;
+        if (groupOn && sceneMode) { sceneMode = false; prefs.edit().putBoolean("scene", false).apply(); updateModeUi(); }
+        btnGroup.setText(groupOn ? "وضع الصورة الجماعية: شغال" : "وضع الصورة الجماعية: مقفول");
+        btnGroup.setContentDescription("وضع الصورة الجماعية. الآن " + (groupOn ? "شغال. اضغط لإيقافه" : "مقفول. اضغط لتشغيله"));
+        lastMsg = ""; noFaceCount = 0; okCount = 0;
+        say(groupOn ? "وضع الصورة الجماعية شغال. هقولك لما الكل يبقى في الكادر، أو مين مقطوع من أنهي ناحية" : "وضع الصورة الجماعية اتقفل", true);
+    }
+
+    String groupMessage() {
+        int n = lastFaces.size();
+        if (n == 0) return "مفيش وشوش في الكادر";
+        float l = 9, r = -9, t = 9, b = -9;
+        for (float[] q : lastFaces) { l = Math.min(l, q[0] - q[2] / 2); r = Math.max(r, q[0] + q[2] / 2); t = Math.min(t, q[1] - q[3] / 2); b = Math.max(b, q[1] + q[3] / 2); }
+        boolean cutL = l < 0.03f, cutR = r > 0.97f;
+        if (cutL && cutR) return "في ناس مقطوعين من الناحيتين، ابعد الموبايل شوية";
+        if (cutL) return "في حد مقطوع من ناحية الشمال، حرّك الموبايل ناحية الشمال";
+        if (cutR) return "في حد مقطوع من ناحية اليمين، حرّك الموبايل ناحية اليمين";
+        if (t < 0.02f) return "في حد مقطوع من فوق، ارفع الموبايل لفوق شوية";
+        if (b > 0.98f) return "في حد مقطوع من تحت، نزّل الموبايل شوية";
+        if (r - l < 0.25f) return "قرّب الموبايل شوية";
+        return null;
     }
 
     void toggleSelfie() {
@@ -729,8 +755,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         } else {
             Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.RGB_565);
             bmp.copyPixelsFromBuffer(ShortBuffer.wrap(px));
-            FaceDetector fd = new FaceDetector(dw, dh, 3);
-            FaceDetector.Face[] fs = new FaceDetector.Face[3];
+            FaceDetector fd = new FaceDetector(dw, dh, 6);
+            FaceDetector.Face[] fs = new FaceDetector.Face[6];
             int n = fd.findFaces(bmp, fs);
             for (int i = 0; i < n; i++) {
                 if (fs[i] == null || fs[i].confidence() < 0.4f) continue;
@@ -776,6 +802,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     // returns the guidance sentence for the current state (null = all good)
     String framingMessage() {
+        if (groupOn) return groupMessage();
         float[] f = biggest(lastFaces);
         if (f == null) return "مفيش وش في الكادر";
         if (lastFaces.size() > 1) {
@@ -819,7 +846,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (fm != null) { msg = fm; okCount = 0; }
         else if (tm != null) { msg = tm; okCount = 0; }
         else if (li != null) { msg = li; okCount = 0; }
-        else { okCount++; msg = "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && okCount >= 3) { okCount = 0; autoShot(); return; } }
+        else { okCount++; msg = groupOn ? "تمام، الكل في الكادر، " + (lastFaces.size() == 1 ? "وش واحد" : lastFaces.size() + " وشوش") : "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && okCount >= 3) { okCount = 0; autoShot(); return; } }
         // announce a change in the number of faces (needs two matching readings in a row)
         int nf = lastFaces.size();
         if (nf == pendCount) pendRuns++; else { pendCount = nf; pendRuns = 1; }
