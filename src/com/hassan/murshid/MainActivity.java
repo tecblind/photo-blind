@@ -72,7 +72,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; CheckBox chkVib, chkCheck; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -125,6 +125,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkVib.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("vib", on).apply(); say(on ? "الاهتزاز شغال" : "الاهتزاز مقفول", true); });
         chkCheck.setChecked(prefs.getBoolean("pcheck", true));
         chkCheck.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("pcheck", on).apply(); say(on ? "فحص الصورة شغال" : "فحص الصورة مقفول", true); });
+        chkRecSound.setChecked(prefs.getBoolean("recsound", false));
+        chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
         refreshSettingsUi();
         updateModeUi();
         tts = new TextToSpeech(this, status -> {
@@ -276,6 +278,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkCheck.setChecked(true);
         chkCheck.setTextColor(Color.WHITE);
         chkCheck.setTextSize(18);
+        btnGallery = mkButton("معرض الصور والفيديوهات", "معرض الصور والفيديوهات اللي صورتها بالتطبيق. تتنقل بينهم وتسمع نوع كل واحدة ووقت تصويرها", v -> openGallery());
+        chkRecSound = new CheckBox(this);
+        chkRecSound.setText("صوت التتبع أثناء الفيديو من غير سماعة، هيتسجل في الفيديو");
+        chkRecSound.setChecked(false);
+        chkRecSound.setTextColor(Color.WHITE);
+        chkRecSound.setTextSize(18);
         chkVib = new CheckBox(this);
         chkVib.setText("الاهتزاز في التتبع الحي");
         chkVib.setChecked(true);
@@ -316,9 +324,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         root.addView(sv, pp);
@@ -337,6 +345,184 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         return bt;
     }
 
+    // ---------- gallery (photos and videos saved by this app) ----------
+    void markSelfie(String name) {
+        if (!useFront) return;
+        java.util.Set<String> cur = new java.util.HashSet<>(prefs.getStringSet("selfie", new java.util.HashSet<String>()));
+        cur.add(name);
+        prefs.edit().putStringSet("selfie", cur).apply();
+    }
+
+    static final String[] DAYS = {"الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"};
+    static final String[] MONTHS = {"يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"};
+    String whenText(long ms) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        int h = c.get(java.util.Calendar.HOUR_OF_DAY), m = c.get(java.util.Calendar.MINUTE);
+        String ap = h < 12 ? "الصبح" : h < 17 ? "بعد الضهر" : h < 20 ? "المغرب" : "بالليل";
+        int h12 = h % 12 == 0 ? 12 : h % 12;
+        return "يوم " + DAYS[c.get(java.util.Calendar.DAY_OF_WEEK) - 1] + " " + c.get(java.util.Calendar.DAY_OF_MONTH) + " " + MONTHS[c.get(java.util.Calendar.MONTH)]
+                + " " + c.get(java.util.Calendar.YEAR) + " الساعة " + h12 + ":" + (m < 10 ? "0" : "") + m + " " + ap;
+    }
+
+    // item: {Uri, Boolean video, Long ms, Boolean selfie, Long durMs}
+    void loadGallery() {
+        gal.clear();
+        java.util.Set<String> selfies = prefs.getStringSet("selfie", new java.util.HashSet<String>());
+        for (int k = 0; k < 2; k++) {
+            boolean video = k == 1;
+            Uri base = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String path = video ? "Movies/Photoblind%" : "Pictures/Photoblind%";
+            String[] cols = video
+                    ? new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.Video.Media.DURATION}
+                    : new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED};
+            android.database.Cursor cu = null;
+            try {
+                cu = getContentResolver().query(base, cols, MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{path}, null);
+                while (cu != null && cu.moveToNext()) {
+                    long id = cu.getLong(0);
+                    String name = cu.getString(1);
+                    long ms = cu.getLong(2) * 1000L;
+                    long dur = video ? cu.getLong(3) : 0;
+                    gal.add(new Object[]{android.content.ContentUris.withAppendedId(base, id), video, ms, selfies.contains(name), dur});
+                }
+            } catch (Exception e) {
+            } finally { if (cu != null) cu.close(); }
+        }
+        java.util.Collections.sort(gal, (a, b) -> Long.compare((Long) b[2], (Long) a[2]));
+    }
+
+    String galText() {
+        if (gal.isEmpty()) return "مفيش صور أو فيديوهات متسجلة بالتطبيق";
+        Object[] it = gal.get(galIdx);
+        boolean video = (Boolean) it[1];
+        boolean selfie = (Boolean) it[3];
+        String t = (video ? "فيديو " : "صورة ") + (selfie ? "سيلفي" : "عادية") + "، " + (galIdx + 1) + " من " + gal.size()
+                + ". اتصورت " + whenText((Long) it[2]);
+        if (video && (Long) it[4] > 0) t += ". مدته " + Math.max(1, (Long) it[4] / 1000) + " ثانية";
+        return t;
+    }
+
+    void showGalItem(boolean speak) {
+        String t = galText();
+        galInfo.setText(t);
+        galImg.setImageBitmap(null);
+        if (!gal.isEmpty()) {
+            try {
+                Bitmap b = getContentResolver().loadThumbnail((Uri) gal.get(galIdx)[0], new android.util.Size(700, 700), null);
+                galImg.setImageBitmap(b);
+            } catch (Exception e) {}
+        }
+        if (speak) say(t, true);
+    }
+
+    void galMove(int d) {
+        if (gal.isEmpty()) { say("مفيش صور أو فيديوهات متسجلة بالتطبيق", true); return; }
+        int n = galIdx + d;
+        if (n < 0) { say("دي أحدث واحدة", true); return; }
+        if (n >= gal.size()) { say("دي آخر واحدة، أقدم حاجة", true); return; }
+        galIdx = n;
+        showGalItem(true);
+    }
+
+    void galOpenExternal() {
+        if (gal.isEmpty()) { say("مفيش حاجة تتفتح", true); return; }
+        Object[] it = gal.get(galIdx);
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType((Uri) it[0], (Boolean) it[1] ? "video/mp4" : "image/jpeg");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        } catch (Exception e) { say("تعذر فتح الملف", true); }
+    }
+
+    void galShare() {
+        if (gal.isEmpty()) { say("مفيش حاجة تتشارك", true); return; }
+        Object[] it = gal.get(galIdx);
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType((Boolean) it[1] ? "video/mp4" : "image/jpeg");
+            i.putExtra(Intent.EXTRA_STREAM, (Uri) it[0]);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent c = Intent.createChooser(i, "مشاركة");
+            c.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(c);
+        } catch (Exception e) { say("تعذرت المشاركة", true); }
+    }
+
+    void openGallery() {
+        if (recording) { sayRec("وقّف التسجيل الأول"); return; }
+        if (galleryOpen) return;
+        loadGallery();
+        galIdx = 0;
+        galleryOpen = true;
+        if (galleryView == null) {
+            galleryView = new LinearLayout(this);
+            galleryView.setOrientation(LinearLayout.VERTICAL);
+            galleryView.setBackgroundColor(Color.BLACK);
+            galleryView.setPadding(16, 32, 16, 16);
+            galInfo = new android.widget.TextView(this);
+            galInfo.setTextColor(Color.WHITE);
+            galInfo.setTextSize(22);
+            galInfo.setFocusable(true);
+            galInfo.setContentDescription(null);
+            galInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+            galInfo.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo ni) {
+                    super.onInitializeAccessibilityNodeInfo(host, ni);
+                    ni.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+                    ni.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+                }
+                @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                    if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) { galMove(1); return true; }
+                    if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) { galMove(-1); return true; }
+                    return super.performAccessibilityAction(host, action, args);
+                }
+            });
+            galImg = new android.widget.ImageView(this);
+            galImg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            galImg.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            Button bn = mkButton("التالي، الأقدم", "التالية، الأقدم", v -> galMove(1));
+            Button bp = mkButton("السابق، الأحدث", "السابقة، الأحدث", v -> galMove(-1));
+            Button bo = mkButton("فتح", "فتح الصورة أو الفيديو للمشاهدة أو التشغيل", v -> galOpenExternal());
+            Button bs = mkButton("مشاركة", "مشاركة الصورة أو الفيديو", v -> galShare());
+            Button bb = mkButton("رجوع للكاميرا", "رجوع للكاميرا", v -> closeGallery());
+            galleryView.addView(galInfo, new LinearLayout.LayoutParams(-1, -2));
+            galleryView.addView(galImg, new LinearLayout.LayoutParams(-1, 0, 1f));
+            LinearLayout r1 = row(); r1.addView(bp, w1()); r1.addView(bn, w1());
+            LinearLayout r2 = row(); r2.addView(bo, w1()); r2.addView(bs, w1());
+            galleryView.addView(r1); galleryView.addView(r2); galleryView.addView(bb, new LinearLayout.LayoutParams(-1, -2));
+            final android.view.GestureDetector gd = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent b, float vx, float vy) {
+                    if (a == null || b == null) return false;
+                    float dx = b.getX() - a.getX();
+                    if (Math.abs(dx) > 150 && Math.abs(vx) > Math.abs(vy)) { galMove(dx < 0 ? 1 : -1); return true; }
+                    return false;
+                }
+            });
+            galImg.setOnTouchListener((v, ev) -> { gd.onTouchEvent(ev); return true; });
+        }
+        root.addView(galleryView, new FrameLayout.LayoutParams(-1, -1));
+        svPanel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        showGalItem(false);
+        say("المعرض. " + (gal.isEmpty() ? "مفيش صور أو فيديوهات متسجلة بالتطبيق" : "في " + gal.size() + " ملف. " + galText()), true);
+        galInfo.post(() -> galInfo.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED));
+    }
+
+    void closeGallery() {
+        if (!galleryOpen) return;
+        galleryOpen = false;
+        try { root.removeView(galleryView); } catch (Exception e) {}
+        svPanel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        lastMsg = "";
+        say("رجعت للكاميرا", true);
+    }
+
+    @Override public void onBackPressed() {
+        if (galleryOpen) { closeGallery(); return; }
+        super.onBackPressed();
+    }
+
     // ---------- settings ----------
     void refreshSettingsUi() {
         String vn = volMode == 0 ? "زيادة صورة ونقص فيديو" : "الاتنين صورة";
@@ -351,7 +537,25 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
 
     // ---------- speech ----------
+    boolean headphones() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                        || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) return true;
+            }
+        } catch (Exception e) {}
+        return false;
+    }
+    // while recording video, sound would be captured by the mic: only play tracking sound/speech with headphones (or when allowed)
+    boolean recSoundOK() { return !recording || chkRecSound.isChecked() || headphones(); }
+    void sayRec(String s) { bypassRec = true; try { say(s, true); } finally { bypassRec = false; } }
+
     void say(String s, boolean force) {
+        if (galleryOpen && !force) return;
+        if (recording && !bypassRec && !recSoundOK()) return;
         long now = SystemClock.elapsedRealtime();
         if (!force && now - lastSpoken < 2200) return;
         lastSpoken = now;
@@ -691,7 +895,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
 
     void toggleSelfie() {
-        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (recording) { sayRec("وقّف التسجيل الأول"); return; }
         selfieOn = !selfieOn;
         if (selfieOn) {
             selfiePrevFront = useFront;
@@ -740,7 +944,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
 
     void switchCamera() {
-        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (recording) { sayRec("وقّف التسجيل الأول"); return; }
         if (selfieOn) { selfieOn = false; btnSelfie.setText("وضع السيلفي: مقفول"); btnSelfie.setContentDescription("وضع السيلفي. الآن مقفول. اضغط لتشغيله"); }
         closeCamera();
         useFront = !useFront;
@@ -792,7 +996,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     void takePhotoOnce() {
         if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
-        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (recording) { sayRec("وقّف التسجيل الأول"); return; }
         try {
             camera.takePicture(null, null, (data, c) -> {
                 try { c.startPreview(); } catch (Exception e) {}
@@ -837,6 +1041,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             OutputStream os = cr.openOutputStream(u);
             os.write(data); os.close();
             lastMedia = u; lastMediaType = "image/jpeg";
+            markSelfie(name);
             return true;
         } catch (Exception e) { return false; }
     }
@@ -851,6 +1056,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
             if (dir != null && !dir.exists()) dir.mkdirs();
             videoFile = new File(dir, "Photoblind_" + System.currentTimeMillis() + ".mp4");
+            markSelfie(videoFile.getName());
             camera.unlock();
             recorder = new MediaRecorder();
             recorder.setCamera(camera);
@@ -867,7 +1073,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             ui.postDelayed(recTick, 1000);
             btnVideo.setText("إيقاف التسجيل");
             btnVideo.setContentDescription("إيقاف تسجيل الفيديو");
-            say("بدأ التسجيل", true);
+            sayRec(trackOn ? (recSoundOK() ? "بدأ التسجيل، التتبع الحي شغال" : "بدأ التسجيل، التتبع الحي بالاهتزاز بس") : "بدأ التسجيل");
+            trackWarned = false;
         } catch (Exception e) {
             cleanupRecorder(true);
             try { camera.lock(); } catch (Exception x) {}
@@ -893,7 +1100,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             if (announce) say("التسجيل كان قصير جدا ولم يُحفظ", true);
             return;
         }
-        if (announce) say("جاري حفظ الفيديو", true);
+        if (announce) say(trackWarned ? "جاري حفظ الفيديو. التتبع مكانش شغال أثناء التسجيل على التليفون ده" : "جاري حفظ الفيديو", true);
         new Thread(() -> finishVideo(f, announce)).start();
     }
 
@@ -1041,13 +1248,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
         try { c.addCallbackBuffer(data); } catch (Exception e) {}
     };
-    boolean recordingBusy() { return false; }
+    boolean recordingBusy() { return recording && !trackOn; }
 
     // result of last analysis
     float lastMean = 128, lastFaceLuma = 0, lastBgLuma = 0;
     List<float[]> lastFaces = new ArrayList<>();
 
     void analyze(byte[] nv21) {
+        if (galleryOpen) return;
         final int W = previewW, H = previewH;
         final int step = 4;
         final int dw = H / step / 2 * 2; // rotated width
@@ -1113,10 +1321,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             if (tb != null) {
                 lastSeenCx = tb[0]; wasFace = true;
                 boolean ctr = Math.abs(tb[0] - 0.5f) <= 0.1f && tb[1] > 0.3f && tb[1] < 0.58f;
-                trackBeep(tb[0], tb[1], ctr);
+                if (recSoundOK()) trackBeep(tb[0], tb[1], ctr);
                 trackVibe(tb[0], tb[1], ctr);
             } else if (wasFace && noFaceCount >= 1) {
                 wasFace = false;
+                if (recording) { try { Vibrator vv = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); if (vv != null) vv.vibrate(VibrationEffect.createWaveform(new long[]{0, 300, 150, 300}, -1)); } catch (Exception e) {} }
                 say("الوش راح ناحية " + (lastSeenCx < 0.5f ? "الشمال" : "اليمين") + "، لف الموبايل ناحيتها", true);
             }
         }
@@ -1251,7 +1460,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     // countdown then photo
     void startTimer(int secs) {
         if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
-        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (recording) { sayRec("وقّف التسجيل الأول"); return; }
         if (countdownRunning) { say("العد شغال", true); return; }
         countdownRunning = true;
         say("هصور بعد " + secs + " ثواني", true);
@@ -1288,13 +1497,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                     long now = SystemClock.elapsedRealtime();
                     if (lowAmpCount >= 6 && now - lastMicWarn > 15000) {
                         lastMicWarn = now; lowAmpCount = 0;
-                        say("مفيش صوت واضح، قرّب من الميكروفون أو اتأكد إنه مش مغطى", true);
+                        sayRec("مفيش صوت واضح، قرّب من الميكروفون أو اتأكد إنه مش مغطى");
                     } else if (amp > 31000 && now - lastMicWarn > 8000) {
                         lastMicWarn = now;
-                        say("الصوت عالي أوي، ابعد عن الميكروفون شوية", true);
+                        sayRec("الصوت عالي أوي، ابعد عن الميكروفون شوية");
                     }
                 }
             } catch (Exception e) {}
+            if (trackOn && recSeconds == 5 && SystemClock.elapsedRealtime() - lastAnalysis > 3000) {
+                trackWarned = true;
+                try { Vibrator vv = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); if (vv != null) vv.vibrate(VibrationEffect.createWaveform(new long[]{0, 200, 120, 200, 120, 200}, -1)); } catch (Exception e) {}
+                if (recSoundOK()) sayRec("التتبع مش شغال أثناء التسجيل على التليفون ده");
+            }
             if (recSeconds % 60 == 0) say("مرّ " + (recSeconds / 60) + " دقيقة", false);
             ui.postDelayed(this, 1000);
         }
@@ -1302,7 +1516,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     void sayRecTime() {
         if (!recording) { say("مفيش تسجيل شغال", true); return; }
         int m = recSeconds / 60, sec = recSeconds % 60;
-        say("مدة التسجيل " + (m > 0 ? m + " دقيقة و " : "") + sec + " ثانية", true);
+        sayRec("مدة التسجيل " + (m > 0 ? m + " دقيقة و " : "") + sec + " ثانية");
     }
 
     void describeNow() {
@@ -1310,4 +1524,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-                                                                      }
+    }
