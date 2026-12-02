@@ -1,0 +1,6 @@
+*.jks
+*.keystore
+*.gpg
+*.p12
+out/
+*.apk
