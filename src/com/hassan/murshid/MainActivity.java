@@ -115,6 +115,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     Camera.CameraInfo info = new Camera.CameraInfo();
     int deviceRot = 0; // 0/90/180/270 degrees the phone is turned from upright
     android.view.OrientationEventListener oel;
+    byte[] skinMask = null; // coarse skin-tone map of the preview grid, for scene-mode hints
+    long lastSceneFaceAt = 0; float lastSceneFaceCx = 0.5f, lastSceneFaceCy = 0.45f;
 
 
     @Override
@@ -827,7 +829,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             }
             btnSwitch.setText(useFront ? "تبديل الكاميرا: الأمامية" : "تبديل الكاميرا: الخلفية");
             btnSwitch.setContentDescription("تبديل الكاميرا بين الخلفية والأمامية. الآن " + (useFront ? "الأمامية" : "الخلفية"));
-            lastMsg = ""; noFaceCount = 0; okCount = 0;
+            lastMsg = ""; noFaceCount = 0; okCount = 0; lastSceneFaceAt = 0;
             applyShutter();
         } catch (Exception e) {
             closeCamera();
@@ -1578,20 +1580,67 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         String tm = tiltMessage();
         if (tm != null) return tm;
         float[] f = biggest(lastFaces);
-        if (f != null) {
-            float l = f[0] - f[2] / 2, r = f[0] + f[2] / 2, t = f[1] - f[3] / 2, b = f[1] + f[3] / 2;
-            if (l < 0.01f) return "الشخص مقصوص من الشمال، حرّك الموبايل شمال شوية";
-            if (r > 0.99f) return "الشخص مقصوص من اليمين، حرّك الموبايل يمين شوية";
-            if (t < 0.01f) return "الشخص مقصوص من فوق، ارفع الموبايل شوية";
-            if (b > 0.99f) return "الشخص مقصوص من تحت، نزّل الموبايل شوية";
-        }
+        if (f == null) return sceneNoFaceMessage();
+        float l = f[0] - f[2] / 2, r = f[0] + f[2] / 2, t = f[1] - f[3] / 2, b = f[1] + f[3] / 2;
+        if (l < 0.01f) return "الشخص مقصوص من الشمال، حرّك الموبايل شمال شوية";
+        if (r > 0.99f) return "الشخص مقصوص من اليمين، حرّك الموبايل يمين شوية";
+        if (t < 0.01f) return "الشخص مقصوص من فوق، ارفع الموبايل شوية";
+        if (b > 0.99f) return "الشخص مقصوص من تحت، نزّل الموبايل شوية";
+        if (f[0] < 0.35f) return "الشخص ناحية الشمال، حرّك الموبايل شمال شوية عشان يبقى في النص";
+        if (f[0] > 0.65f) return "الشخص ناحية اليمين، حرّك الموبايل يمين شوية عشان يبقى في النص";
+        if (f[1] < 0.28f) return "الشخص طالع فوق في الكادر، ارفع الموبايل شوية عشان يبقى في النص";
+        if (f[1] > 0.62f) return "الشخص نازل تحت في الكادر، نزّل الموبايل شوية عشان يبقى في النص";
         if (chkDist.isChecked()) {
-            if (f != null) {
-                if (f[3] > 0.65f) return "الشخص قريب أوي، ابعد الموبايل شوية";
-                if (f[3] < 0.25f) return "الشخص بعيد، قرّب الموبايل شوية";
-            }
+            if (f[3] > 0.65f) return "الشخص قريب أوي، ابعد الموبايل شوية";
+            if (f[3] < 0.25f) return "الشخص بعيد، قرّب الموبايل شوية";
         }
         return lightIssue();
+    }
+
+    // scene mode with no face found: point toward the person when we have any cue
+    String sceneNoFaceMessage() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastSceneFaceAt < 5000) {
+            String dir = null;
+            if (lastSceneFaceCx < 0.4f) dir = "الشمال";
+            else if (lastSceneFaceCx > 0.6f) dir = "اليمين";
+            else if (lastSceneFaceCy < 0.35f) dir = "فوق";
+            else if (lastSceneFaceCy > 0.65f) dir = "تحت";
+            if (dir != null) return "الشخص راح من الكادر ناحية " + dir + "، لف الموبايل ناحيتها شوية";
+        }
+        float[] sd = skinDirection();
+        if (sd != null) {
+            String dir;
+            if (sd[0] < 0.4f) dir = "الشمال";
+            else if (sd[0] > 0.6f) dir = "اليمين";
+            else if (sd[1] < 0.4f) dir = "فوق";
+            else if (sd[1] > 0.6f) dir = "تحت";
+            else dir = "النص";
+            if (dir.equals("النص")) return "مفيش وش واضح في الكادر، بس ممكن يكون في شخص قدامك في النص، قرّب شوية أو خليه يبص للكاميرا";
+            return "مفيش وش واضح في الكادر، بس ممكن يكون في شخص ناحية " + dir + "، لف الموبايل ناحيتها ببطء";
+        }
+        return "مفيش وش ظاهر في الكادر، حرّك الموبايل ببطء يمين وشمال عشان تلاقي الشخص";
+    }
+
+    // coarse skin-tone hint: center of the strongest skin-colored cell of a 6x6 grid, or null
+    float[] skinDirection() {
+        if (skinMask == null || previewW == 0) return null;
+        int W = previewW, H = previewH, step = 4;
+        int dw = H / step / 2 * 2, dh = W / step;
+        if (skinMask.length != dw * dh) return null;
+        int total = 0;
+        for (int i = 0; i < skinMask.length; i++) total += skinMask[i];
+        if (total < dw * dh * 0.015f) return null;
+        float bestFrac = 0; int bestCol = -1, bestRow = -1;
+        for (int row = 0; row < 6; row++) for (int col = 0; col < 6; col++) {
+            int x0 = col * dw / 6, x1 = (col + 1) * dw / 6, y0 = row * dh / 6, y1 = (row + 1) * dh / 6;
+            int c = 0;
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) c += skinMask[y * dw + x];
+            float fr = c / (float) ((x1 - x0) * (y1 - y0));
+            if (fr > bestFrac) { bestFrac = fr; bestCol = col; bestRow = row; }
+        }
+        if (bestFrac < 0.3f) return null;
+        return new float[]{(bestCol + 0.5f) / 6f, (bestRow + 0.5f) / 6f};
     }
 
     // ---------- analysis ----------
@@ -1617,6 +1666,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         final int dh = W / step;         // rotated height
         short[] px = new short[dw * dh];
         int[] lum = new int[dw * dh];
+        if (skinMask == null || skinMask.length != dw * dh) skinMask = new byte[dw * dh];
         long sum = 0;
         for (int sy = 0; sy < H / step * step && sy / step < dw; sy++) {
             if (sy % step != 0) continue;
@@ -1629,6 +1679,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 if (useFront) x2 = dw - 1 - x2; // mirror to match the preview
                 px[y2 * dw + x2] = (short) (((y >> 3) << 11) | ((y >> 2) << 5) | (y >> 3));
                 lum[y2 * dw + x2] = y;
+                int ci = W * H + (sy / 2) * W + (sx & ~1);
+                int vv = nv21[ci] & 0xFF, uu = nv21[ci + 1] & 0xFF;
+                skinMask[y2 * dw + x2] = (byte) ((uu >= 80 && uu <= 120 && vv >= 133 && vv <= 173) ? 1 : 0);
                 sum += y;
             }
         }
@@ -1685,6 +1738,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) {
             // scene mode now detects faces too, so the appearance triggers work when filming other people
             lastFaceLuma = 0; lastBgLuma = lastMean;
+            if (!faces.isEmpty()) { float[] sb = biggest(faces); lastSceneFaceCx = sb[0]; lastSceneFaceCy = sb[1]; lastSceneFaceAt = nowT; }
             appearanceTick(faces);
             if (chkGuide.isChecked()) guideScene(false);
             return;
