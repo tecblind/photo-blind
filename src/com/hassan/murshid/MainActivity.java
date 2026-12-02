@@ -72,7 +72,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; CheckBox chkVib, chkCheck; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -120,6 +120,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkFlash.setChecked(prefs.getBoolean("flash", false));
         chkGuide.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("guide", on).apply());
         chkAuto.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("auto", on).apply(); say(on ? "التقاط تلقائي شغال. لما الكادر يتظبط هعد تلاتة وأصور" : "التقاط تلقائي مقفول", true); });
+        volMode = prefs.getInt("vol", 0);
+        chkVib.setChecked(prefs.getBoolean("vib", true));
+        chkVib.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("vib", on).apply(); say(on ? "الاهتزاز شغال" : "الاهتزاز مقفول", true); });
+        chkCheck.setChecked(prefs.getBoolean("pcheck", true));
+        chkCheck.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("pcheck", on).apply(); say(on ? "فحص الصورة شغال" : "فحص الصورة مقفول", true); });
+        refreshSettingsUi();
         updateModeUi();
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
@@ -264,6 +270,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnAutoZoom = mkButton("التقريب التلقائي: مقفول", "التقريب التلقائي على الوش. يقرّب لوحده لحد ما الوش يتظبط، وبعدين يقول تمام جاهز ويصور. الآن مقفول", v -> toggleAutoZoom());
         btnTrack = mkButton("التتبع الحي: مقفول", "التتبع الحي للوش. الموبايل يتابع الوش ويوجهك بصوت وإحساس: صوت بيتحرك يمين وشمال على حسب مكان الوش، ونغمة أعلى لو الوش فوق، وبيقولك كام تحرك الموبايل. الآن مقفول", v -> toggleTrack());
         btnUpdate = mkButton("فحص التحديث", "فحص وجود نسخة جديدة من فوتو بلايند. لو فيه نسخة بتتنزل وتتثبت فوق القديمة", v -> checkUpdate(true));
+        btnVol = mkButton("زراير الصوت: زيادة صورة ونقص فيديو", "وظيفة زراير الصوت. الآن زيادة الصوت تصوّر صورة ونقص الصوت يبدأ أو يوقف فيديو. اضغط للتغيير", v -> cycleVol());
+        chkCheck = new CheckBox(this);
+        chkCheck.setText("فحص الصورة بعد التصوير وإعادة التصوير لو وحشة");
+        chkCheck.setChecked(true);
+        chkCheck.setTextColor(Color.WHITE);
+        chkCheck.setTextSize(18);
+        chkVib = new CheckBox(this);
+        chkVib.setText("الاهتزاز في التتبع الحي");
+        chkVib.setChecked(true);
+        chkVib.setTextColor(Color.WHITE);
+        chkVib.setTextSize(18);
         btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
         btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
@@ -299,7 +316,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
@@ -318,6 +335,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         bt.setTextSize(16);
         bt.setOnClickListener(l);
         return bt;
+    }
+
+    // ---------- settings ----------
+    void refreshSettingsUi() {
+        String vn = volMode == 0 ? "زيادة صورة ونقص فيديو" : "الاتنين صورة";
+        btnVol.setText("زراير الصوت: " + vn);
+        btnVol.setContentDescription("وظيفة زراير الصوت. الآن " + vn + ". اضغط للتغيير");
+    }
+    void cycleVol() {
+        volMode = (volMode + 1) % 2;
+        prefs.edit().putInt("vol", volMode).apply();
+        refreshSettingsUi();
+        say(volMode == 0 ? "زيادة الصوت تصوّر صورة، ونقص الصوت يبدأ أو يوقف فيديو" : "زيادة ونقص الصوت الاتنين بيصوّروا صورة", true);
     }
 
     // ---------- speech ----------
@@ -582,6 +612,24 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }).start();
     }
 
+    // vibration rhythm: far = one slow tick, closer = two ticks, near = fast triple, centred = long steady buzz
+    void trackVibe(float cx, float cy, boolean centred) {
+        if (!chkVib.isChecked()) return;
+        long now = SystemClock.elapsedRealtime();
+        float d = Math.max(Math.abs(cx - 0.5f), Math.abs(cy - 0.44f) * 0.8f);
+        long gap; long[] pat;
+        if (centred) { gap = 1100; pat = new long[]{0, 600}; }
+        else if (d < 0.14f) { gap = 600; pat = new long[]{0, 35, 60, 35, 60, 35}; }
+        else if (d < 0.25f) { gap = 900; pat = new long[]{0, 40, 90, 40}; }
+        else { gap = 1300; pat = new long[]{0, 60}; }
+        if (now - lastVib < gap) return;
+        lastVib = now;
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(VibrationEffect.createWaveform(pat, -1));
+        } catch (Exception e) {}
+    }
+
     String amount(float err) { float a = Math.abs(err); return a < 0.12f ? " شوية صغيرة" : a < 0.25f ? "" : " كتير"; }
 
     // returns true when it changed the zoom (or is waiting for it to settle), so guidance should skip this round
@@ -704,7 +752,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     // ---------- shooting ----------
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (code == KeyEvent.KEYCODE_VOLUME_UP) { if (e.getRepeatCount() == 0) takePhoto(); return true; }
-        if (code == KeyEvent.KEYCODE_VOLUME_DOWN) { if (e.getRepeatCount() == 0) toggleVideo(); return true; }
+        if (code == KeyEvent.KEYCODE_VOLUME_DOWN) { if (e.getRepeatCount() == 0) { if (volMode == 1) takePhoto(); else toggleVideo(); } return true; }
         return super.onKeyDown(code, e);
     }
     @Override public boolean onKeyUp(int code, KeyEvent e) {
@@ -712,16 +760,67 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         return super.onKeyUp(code, e);
     }
 
-    void takePhoto() {
+    void takePhoto() { retryN = 0; bestData = null; bestScore = -1; takePhotoOnce(); }
+
+    // quality: {mean brightness, sharpness (variance of Laplacian on ~600px gray image)}
+    float[] photoQuality(byte[] d) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        int ss = 1; while (Math.max(o.outWidth, o.outHeight) / ss > 1300) ss *= 2;
+        o = new android.graphics.BitmapFactory.Options(); o.inSampleSize = ss;
+        Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        if (bm == null) return new float[]{128, 999};
+        int w = bm.getWidth(), h = bm.getHeight();
+        int[] px = new int[w * h];
+        bm.getPixels(px, 0, w, 0, 0, w, h);
+        bm.recycle();
+        float[] g = new float[w * h];
+        double sum = 0;
+        for (int i = 0; i < px.length; i++) { int c = px[i]; g[i] = 0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255); sum += g[i]; }
+        double ls = 0, ls2 = 0; long n = 0;
+        for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) {
+            int i = y * w + x;
+            double l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+            ls += l; ls2 += l * l; n++;
+        }
+        double var = n > 0 ? ls2 / n - (ls / n) * (ls / n) : 999;
+        // scale by size so the number does not depend on the photo resolution
+        float sharp = (float) (var * (1300f / Math.max(w, h)) * 0.5f);
+        return new float[]{(float) (sum / (w * h)), sharp};
+    }
+
+    void takePhotoOnce() {
         if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
         if (recording) { say("وقّف التسجيل الأول", true); return; }
         try {
             camera.takePicture(null, null, (data, c) -> {
-                boolean ok = savePhoto(data);
                 try { c.startPreview(); } catch (Exception e) {}
                 try { if (hwFaces) c.startFaceDetection(); } catch (Exception e) {}
                 try { c.setPreviewCallbackWithBuffer(previewCb); c.addCallbackBuffer(buf1); c.addCallbackBuffer(buf2); } catch (Exception e) {}
-                say(ok ? "تم التقاط الصورة وحفظها" : "فشل حفظ الصورة", true);
+                if (!chkCheck.isChecked()) {
+                    boolean ok = savePhoto(data);
+                    say(ok ? "تم التقاط الصورة وحفظها" : "فشل حفظ الصورة", true);
+                    return;
+                }
+                float[] q;
+                try { q = photoQuality(data); } catch (Throwable t) { q = new float[]{128, 999}; }
+                String bad = q[0] < 45 ? "مظلمة" : q[0] > 225 ? "مضيئة أوي" : q[1] < 25 ? "مهزوزة أو مش واضحة" : null;
+                float score = q[1] * (q[0] < 45 || q[0] > 225 ? 0.3f : 1f);
+                if (score > bestScore) { bestScore = score; bestData = data; }
+                if (bad == null) {
+                    boolean ok = savePhoto(data);
+                    retryN = 0; bestData = null; bestScore = -1;
+                    say(ok ? "الصورة كويسة وواضحة، واتحفظت" : "فشل حفظ الصورة", true);
+                } else if (retryN < 2) {
+                    retryN++;
+                    say("الصورة " + bad + ". هصور تاني، ثبّت إيدك" + (q[0] < 45 ? " وزوّد النور" : ""), true);
+                    ui.postDelayed(() -> { if (camera != null && !recording) takePhotoOnce(); }, 2500);
+                } else {
+                    boolean ok = savePhoto(bestData != null ? bestData : data);
+                    retryN = 0; bestData = null; bestScore = -1;
+                    say("صورت تلات مرات والصورة لسه " + bad + ". حفظت أحسن واحدة" + (ok ? "" : " بس فشل الحفظ"), true);
+                }
             });
         } catch (Exception e) { say("تعذر التقاط الصورة", true); }
     }
@@ -1015,6 +1114,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 lastSeenCx = tb[0]; wasFace = true;
                 boolean ctr = Math.abs(tb[0] - 0.5f) <= 0.1f && tb[1] > 0.3f && tb[1] < 0.58f;
                 trackBeep(tb[0], tb[1], ctr);
+                trackVibe(tb[0], tb[1], ctr);
             } else if (wasFace && noFaceCount >= 1) {
                 wasFace = false;
                 say("الوش راح ناحية " + (lastSeenCx < 0.5f ? "الشمال" : "اليمين") + "، لف الموبايل ناحيتها", true);
@@ -1210,4 +1310,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-    }
+                                                                      }
