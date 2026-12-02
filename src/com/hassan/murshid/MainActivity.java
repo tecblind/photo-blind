@@ -79,6 +79,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     CheckBox chkAutoFlash, chkBurst; int burstN = 0;
     CheckBox chkAutoFace; boolean hadFace = false; long faceLostAt = 0, autoFaceCooldownUntil = 0;
     CheckBox chkAutoVidFace; long autoVidFaceCooldownUntil = 0;
+    CheckBox chkDist;
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
@@ -141,6 +142,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkAutoVidFace.setChecked(prefs.getBoolean("autovidface", false));
         chkAutoVidFace.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autovidface", on).apply(); if (on) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); } say(on ? "بدء الفيديو التلقائي عند ظهور شخص شغال. أول ما شخص يظهر في الكادر هعلن وأعد تلاتة وأبدأ تسجيل، في كل الأوضاع حتى وضع المشهد. التسجيل مش بيقف لوحده، وقّفه بنفسك" : "بدء الفيديو التلقائي عند ظهور شخص اتقفل", true); });
         if (chkAutoVidFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
+        chkDist.setChecked(prefs.getBoolean("dist", true));
+        chkDist.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("dist", on).apply(); say(on ? "توجيه المسافة شغال. هقولك قرّب أو ابعد الموبايل لحد ما الوش يتظبط في الكادر" : "توجيه المسافة اتقفل", true); });
         if (chkAutoFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
@@ -350,6 +353,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkAutoVidFace.setText("بدء فيديو تلقائي أول ما شخص يظهر في الكادر");
         chkAutoVidFace.setTextColor(Color.WHITE);
         chkAutoVidFace.setTextSize(18);
+        chkDist = new CheckBox(this);
+        chkDist.setText("توجيه المسافة: قول قرّب أو ابعد لحد ما الوش يتظبط في الكادر");
+        chkDist.setChecked(true);
+        chkDist.setTextColor(Color.WHITE);
+        chkDist.setTextSize(18);
         chkAutoFace.setTextColor(Color.WHITE);
         chkAutoFace.setTextSize(18);
         chkAuto = new CheckBox(this);
@@ -381,7 +389,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -1551,6 +1559,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (shake > 0.35f) return "الموبايل بيهتز، ثبّته";
         String tm = tiltMessage();
         if (tm != null) return tm;
+        if (chkDist.isChecked()) {
+            float[] f = biggest(lastFaces);
+            if (f != null) {
+                if (f[3] > 0.65f) return "الشخص قريب أوي، ابعد الموبايل شوية";
+                if (f[3] < 0.25f) return "الشخص بعيد، قرّب الموبايل شوية";
+            }
+        }
         return lightIssue();
     }
 
@@ -1737,8 +1752,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
         float cx = f[0], cy = f[1], fw = f[2], fh = f[3];
         float left = cx - fw / 2, right = cx + fw / 2, top = cy - fh / 2, bottom = cy + fh / 2;
-        if (fw > 0.75f) return "قريب أوي، ابعد الموبايل شوية";
-        if (fw < 0.2f) return "بعيد، قرّب الموبايل";
+        if (chkDist.isChecked()) {
+            // target: the whole head fits with margin, face height about 50-65% of frame height
+            if (fh > 0.65f) return "قريب أوي، ابعد الموبايل شوية عشان الوش كله يدخل في الكادر";
+            if (fh < 0.5f) return "بعيد، قرّب الموبايل شوية";
+        } else {
+            if (fw > 0.75f) return "قريب أوي، ابعد الموبايل شوية";
+            if (fw < 0.2f) return "بعيد، قرّب الموبايل";
+        }
         if (trackOn) {
             if (left < 0.02f || cx < 0.4f) return "حرّك الموبايل ناحية الشمال" + amount(cx - 0.5f);
             if (right > 0.98f || cx > 0.6f) return "حرّك الموبايل ناحية اليمين" + amount(cx - 0.5f);
@@ -1903,4 +1924,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-                    }
+}
