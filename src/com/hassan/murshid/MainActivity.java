@@ -16,6 +16,9 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.CamcorderProfile;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.FaceDetector;
 import android.media.MediaRecorder;
 import android.net.Uri;
@@ -69,7 +72,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -124,6 +127,109 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
             }
         });
+        installReceiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                int st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -1);
+                if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                    if (confirm != null) {
+                        say("اضغط تثبيت أو تحديث في الشاشة اللي ظهرت", true);
+                        try { confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(confirm); } catch (Exception e) { say("تعذر فتح شاشة التثبيت", true); }
+                    }
+                } else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                    updating = false;
+                    say("التحديث ماتثبتش. ممكن تحاول تاني من زرار فحص التحديث", true);
+                }
+            }
+        };
+        android.content.IntentFilter inf = new android.content.IntentFilter("com.hassan.murshid.INSTALL_RESULT");
+        registerReceiver(installReceiver, inf, Context.RECEIVER_NOT_EXPORTED);
+        ui.postDelayed(() -> checkUpdate(false), 5000);
+    }
+
+    // ---------- update check (GitHub releases of tecblind/photo-blind) ----------
+    android.content.BroadcastReceiver installReceiver;
+    static final String REL_API = "https://api.github.com/repos/tecblind/photo-blind/releases/latest";
+
+    static int[] parseVer(String v) {
+        v = v.trim(); if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
+        String[] a = v.split("\\.");
+        int[] r = new int[3];
+        for (int i = 0; i < 3 && i < a.length; i++) { try { r[i] = Integer.parseInt(a[i].replaceAll("[^0-9]", "")); } catch (Exception e) {} }
+        return r;
+    }
+    static boolean newer(String remote, String local) {
+        int[] a = parseVer(remote), b = parseVer(local);
+        for (int i = 0; i < 3; i++) { if (a[i] != b[i]) return a[i] > b[i]; }
+        return false;
+    }
+
+    void checkUpdate(boolean manual) {
+        if (updating) { if (manual) say("التحديث شغال", true); return; }
+        long now = System.currentTimeMillis();
+        if (!manual && now - prefs.getLong("lastUpd", 0) < 6L * 3600 * 1000) return;
+        prefs.edit().putLong("lastUpd", now).apply();
+        if (manual) say("بفحص التحديث", true);
+        new Thread(() -> {
+            try {
+                String local = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(REL_API).openConnection();
+                c.setRequestProperty("User-Agent", "PhotoBlind");
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setConnectTimeout(10000); c.setReadTimeout(15000);
+                if (c.getResponseCode() != 200) throw new Exception("http " + c.getResponseCode());
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] bf = new byte[8192]; int n;
+                java.io.InputStream in = c.getInputStream();
+                while ((n = in.read(bf)) > 0) bo.write(bf, 0, n);
+                in.close();
+                org.json.JSONObject j = new org.json.JSONObject(bo.toString("UTF-8"));
+                String tag = j.getString("tag_name");
+                String url = null;
+                org.json.JSONArray as = j.getJSONArray("assets");
+                for (int i = 0; i < as.length(); i++) {
+                    org.json.JSONObject a = as.getJSONObject(i);
+                    if (a.getString("name").toLowerCase().endsWith(".apk")) { url = a.getString("browser_download_url"); break; }
+                }
+                final String fTag = tag, fUrl = url;
+                if (!newer(tag, local) || url == null) {
+                    if (manual) ui.post(() -> say("عندك آخر نسخة، " + local, true));
+                    return;
+                }
+                if (!url.startsWith("https://github.com/tecblind/photo-blind/")) throw new Exception("bad url");
+                ui.post(() -> say("فيه نسخة جديدة " + fTag.replace("v", "") + ". هنزّلها دلوقتي", true));
+                downloadAndInstall(fUrl);
+            } catch (Exception e) {
+                if (manual) ui.post(() -> say("تعذر فحص التحديث، اتأكد من النت", true));
+            }
+        }).start();
+    }
+
+    void downloadAndInstall(String url) throws Exception {
+        updating = true;
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setRequestProperty("User-Agent", "PhotoBlind");
+        c.setInstanceFollowRedirects(true);
+        c.setConnectTimeout(10000); c.setReadTimeout(30000);
+        if (c.getResponseCode() != 200) { updating = false; throw new Exception("http"); }
+        android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+        android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        int id = pi.createSession(sp);
+        android.content.pm.PackageInstaller.Session ss = pi.openSession(id);
+        try {
+            java.io.InputStream in = c.getInputStream();
+            OutputStream os = ss.openWrite("update.apk", 0, -1);
+            byte[] bf = new byte[16384]; int n;
+            while ((n = in.read(bf)) > 0) os.write(bf, 0, n);
+            ss.fsync(os); os.close(); in.close();
+            Intent it = new Intent("com.hassan.murshid.INSTALL_RESULT").setPackage(getPackageName());
+            android.app.PendingIntent pend = android.app.PendingIntent.getBroadcast(this, id, it, android.app.PendingIntent.FLAG_MUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            ui.post(() -> say("نزلت النسخة الجديدة. هيظهر لك تأكيد التثبيت", true));
+            ss.commit(pend.getIntentSender());
+        } catch (Exception e) {
+            ss.abandon(); updating = false;
+            ui.post(() -> say("تعذر تنزيل التحديث", true));
+        } finally { ss.close(); }
     }
 
     void buildUi() {
@@ -156,6 +262,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnSelfie = mkButton("وضع السيلفي: مقفول", "وضع السيلفي. يفتح الكاميرا الأمامية ويوجهك لحد ما وشك يتظبط، وبعدين يعد تلاتة ويصور. الآن مقفول", v -> toggleSelfie());
         btnGroup = mkButton("وضع الصورة الجماعية: مقفول", "وضع الصورة الجماعية. يقولك لما الكل يبقى في الكادر، أو مين مقطوع من أنهي ناحية. الآن مقفول", v -> toggleGroup());
         btnAutoZoom = mkButton("التقريب التلقائي: مقفول", "التقريب التلقائي على الوش. يقرّب لوحده لحد ما الوش يتظبط، وبعدين يقول تمام جاهز ويصور. الآن مقفول", v -> toggleAutoZoom());
+        btnTrack = mkButton("التتبع الحي: مقفول", "التتبع الحي للوش. الموبايل يتابع الوش ويوجهك بصوت وإحساس: صوت بيتحرك يمين وشمال على حسب مكان الوش، ونغمة أعلى لو الوش فوق، وبيقولك كام تحرك الموبايل. الآن مقفول", v -> toggleTrack());
+        btnUpdate = mkButton("فحص التحديث", "فحص وجود نسخة جديدة من فوتو بلايند. لو فيه نسخة بتتنزل وتتثبت فوق القديمة", v -> checkUpdate(true));
         btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
         btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
@@ -187,10 +295,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2z = row(); row2z.addView(btnAutoZoom, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2t = row(); row2t.addView(btnTrack, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
@@ -263,6 +372,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
 
     @Override protected void onDestroy() {
+        trackOn = false;
+        try { if (installReceiver != null) unregisterReceiver(installReceiver); } catch (Exception e) {}
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
@@ -426,6 +537,53 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
     }
 
+    void toggleTrack() {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        trackOn = !trackOn;
+        btnTrack.setText(trackOn ? "التتبع الحي: شغال" : "التتبع الحي: مقفول");
+        btnTrack.setContentDescription("التتبع الحي للوش. الآن " + (trackOn ? "شغال. اضغط لإيقافه" : "مقفول. اضغط لتشغيله"));
+        if (trackOn) {
+            if (sceneMode) { sceneMode = false; prefs.edit().putBoolean("scene", false).apply(); updateModeUi(); }
+            chkGuide.setChecked(true);
+            lastMsg = ""; okCount = 0; noFaceCount = 0; wasFace = false;
+            say("التتبع الحي شغال. هسمعك صوت بيتحرك مع الوش: لو الوش ناحية الشمال الصوت في السماعة الشمال، ولو فوق النغمة أعلى. لما الوش يبقى في النص هقولك تمام. استخدم سماعة لو تقدر", true);
+        } else {
+            say("التتبع الحي اتقفل", true);
+        }
+    }
+
+    // stereo beep: pan = where the face is horizontally, pitch = how high it is, centred = double high-low chime
+    void trackBeep(float cx, float cy, boolean centred) {
+        long now = SystemClock.elapsedRealtime();
+        if (beepBusy || now - lastBeep < 600) return;
+        lastBeep = now; beepBusy = true;
+        final float pan = Math.max(-1f, Math.min(1f, (cx - 0.5f) * 3f));
+        final float freq = centred ? 880f : 440f + (0.5f - cy) * 900f;
+        final boolean ctr = centred;
+        new Thread(() -> {
+            AudioTrack at = null;
+            try {
+                int sr = 22050, n = sr * (ctr ? 260 : 110) / 1000;
+                short[] d = new short[n * 2];
+                float lg = pan <= 0 ? 1f : 1f - pan, rg = pan >= 0 ? 1f : 1f + pan;
+                if (ctr) { lg = 1f; rg = 1f; }
+                for (int i = 0; i < n; i++) {
+                    float f = ctr ? (i < n / 2 ? 880f : 1175f) : freq;
+                    float env = Math.min(1f, Math.min(i, n - i) / (sr * 0.008f));
+                    short v = (short) (Math.sin(2 * Math.PI * f * i / sr) * 9000 * env);
+                    d[2 * i] = (short) (v * lg); d[2 * i + 1] = (short) (v * rg);
+                }
+                at = new AudioTrack(AudioManager.STREAM_MUSIC, sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT, d.length * 2, AudioTrack.MODE_STATIC);
+                at.write(d, 0, d.length);
+                at.play();
+                Thread.sleep(n * 1000L / sr + 40);
+            } catch (Exception e) {
+            } finally { try { if (at != null) { at.stop(); at.release(); } } catch (Exception e) {} beepBusy = false; }
+        }).start();
+    }
+
+    String amount(float err) { float a = Math.abs(err); return a < 0.12f ? " شوية صغيرة" : a < 0.25f ? "" : " كتير"; }
+
     // returns true when it changed the zoom (or is waiting for it to settle), so guidance should skip this round
     boolean autoZoomTick() {
         if (camera == null || recording || countdownRunning || sceneMode) return false;
@@ -446,6 +604,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             float l = 9, r = -9, t = 9, b = -9;
             for (float[] q : lastFaces) { l = Math.min(l, q[0] - q[2] / 2); r = Math.max(r, q[0] + q[2] / 2); t = Math.min(t, q[1] - q[3] / 2); b = Math.max(b, q[1] + q[3] / 2); }
             float w = r - l;
+            if (trackOn && (Math.abs((l + r) / 2 - 0.5f) > 0.12f || Math.abs((t + b) / 2 - 0.45f) > 0.18f)) return false;
             if (w < 0.28f && cur < cap) {
                 int nxt = Math.min(cap, cur + step);
                 float ratio = zr != null ? zr.get(nxt) / (float) zr.get(cur) : 1.2f;
@@ -777,7 +936,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     // ---------- analysis ----------
     final Camera.PreviewCallback previewCb = (data, c) -> {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastAnalysis >= 700 && !recordingBusy()) {
+        if (now - lastAnalysis >= (trackOn ? 350 : 700) && !recordingBusy()) {
             lastAnalysis = now;
             try { analyze(data); } catch (Exception e) {}
         }
@@ -849,6 +1008,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 if (bc > 0) lastBgLuma = (sum - fs2) / (float) bc;
             }
         }
+        if (trackOn && !countdownRunning) {
+            float[] tb = biggest(faces);
+            if (faces.size() > 1) { float l = 9, r = -9, t = 9, b = -9; for (float[] q : faces) { l = Math.min(l, q[0] - q[2] / 2); r = Math.max(r, q[0] + q[2] / 2); t = Math.min(t, q[1] - q[3] / 2); b = Math.max(b, q[1] + q[3] / 2); } tb = new float[]{(l + r) / 2, (t + b) / 2, r - l, b - t}; }
+            if (tb != null) {
+                lastSeenCx = tb[0]; wasFace = true;
+                boolean ctr = Math.abs(tb[0] - 0.5f) <= 0.1f && tb[1] > 0.3f && tb[1] < 0.58f;
+                trackBeep(tb[0], tb[1], ctr);
+            } else if (wasFace && noFaceCount >= 1) {
+                wasFace = false;
+                say("الوش راح ناحية " + (lastSeenCx < 0.5f ? "الشمال" : "اليمين") + "، لف الموبايل ناحيتها", true);
+            }
+        }
         if (chkGuide.isChecked()) guide(false);
     }
 
@@ -880,6 +1051,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         float left = cx - fw / 2, right = cx + fw / 2, top = cy - fh / 2, bottom = cy + fh / 2;
         if (fw > 0.75f) return "قريب أوي، ابعد الموبايل شوية";
         if (fw < 0.2f) return "بعيد، قرّب الموبايل";
+        if (trackOn) {
+            if (left < 0.02f || cx < 0.4f) return "حرّك الموبايل ناحية الشمال" + amount(cx - 0.5f);
+            if (right > 0.98f || cx > 0.6f) return "حرّك الموبايل ناحية اليمين" + amount(cx - 0.5f);
+            if (top < 0.02f || cy < 0.3f) return "ارفع الموبايل لفوق" + amount(cy - 0.45f);
+            if (bottom > 0.98f || cy > 0.58f) return "نزّل الموبايل لتحت" + amount(cy - 0.45f);
+            return null;
+        }
         if (left < 0.02f || cx < 0.35f) return "حرّك الموبايل ناحية الشمال";
         if (right > 0.98f || cx > 0.65f) return "حرّك الموبايل ناحية اليمين";
         if (top < 0.02f || cy < 0.28f) return "ارفع الموبايل لفوق شوية";
@@ -1032,4 +1210,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-}
+    }
