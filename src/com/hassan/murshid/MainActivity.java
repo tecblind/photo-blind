@@ -72,7 +72,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; CheckBox chkShutter; String pendingShortcut = null; int shortcutTries = 0; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -127,6 +127,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkCheck.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("pcheck", on).apply(); say(on ? "فحص الصورة شغال" : "فحص الصورة مقفول", true); });
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
+        chkShutter.setChecked(prefs.getBoolean("mute", false));
+        chkShutter.setOnCheckedChangeListener((c, on) -> {
+            prefs.edit().putBoolean("mute", on).apply();
+            boolean ok = applyShutter();
+            say(on ? (ok ? "صوت الغالق اتكتم" : "الجهاز ده مش بيسمح بكتم صوت الغالق") : "صوت الغالق رجع", true);
+        });
+        setupShortcuts();
+        if (b == null) handleShortcutIntent(getIntent());
         refreshSettingsUi();
         updateModeUi();
         tts = new TextToSpeech(this, status -> {
@@ -278,6 +286,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkCheck.setChecked(true);
         chkCheck.setTextColor(Color.WHITE);
         chkCheck.setTextSize(18);
+        chkShutter = new CheckBox(this);
+        chkShutter.setText("كتم صوت الغالق عند التصوير");
+        chkShutter.setChecked(false);
+        chkShutter.setTextColor(Color.WHITE);
+        chkShutter.setTextSize(18);
         btnGallery = mkButton("معرض الصور والفيديوهات", "معرض الصور والفيديوهات اللي صورتها بالتطبيق. تتنقل بينهم وتسمع نوع كل واحدة ووقت تصويرها", v -> openGallery());
         chkRecSound = new CheckBox(this);
         chkRecSound.setText("صوت التتبع أثناء الفيديو من غير سماعة، هيتسجل في الفيديو");
@@ -324,7 +337,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -523,6 +536,72 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         super.onBackPressed();
     }
 
+    // ---------- shutter sound ----------
+    // returns true when the sound is in the state the checkbox asks for
+    boolean applyShutter() {
+        if (camera == null) return true;
+        try {
+            boolean wantOff = chkShutter.isChecked();
+            if (!wantOff) { if (info.canDisableShutterSound) camera.enableShutterSound(true); return true; }
+            if (!info.canDisableShutterSound) return false;
+            return camera.enableShutterSound(false);
+        } catch (Exception e) { return !chkShutter.isChecked(); }
+    }
+
+    // ---------- launcher shortcuts (long-press the app icon) ----------
+    void setupShortcuts() {
+        try {
+            android.content.pm.ShortcutManager sm2 = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm2 == null) return;
+            List<android.content.pm.ShortcutInfo> l = new ArrayList<>();
+            String[][] defs = {{"selfie", "سيلفي", "تصوير سيلفي بتوجيه صوتي"}, {"video", "تصوير فيديو", "بدء تسجيل فيديو"}, {"photo", "صورة عادية", "تصوير صورة عادية بالكاميرا الخلفية"}};
+            for (String[] d : defs) {
+                Intent it = new Intent(this, MainActivity.class).setAction("com.hassan.murshid.SHORTCUT").putExtra("mode", d[0]);
+                l.add(new android.content.pm.ShortcutInfo.Builder(this, d[0]).setShortLabel(d[1]).setLongLabel(d[2]).setIntent(it).build());
+            }
+            sm2.setDynamicShortcuts(l);
+        } catch (Exception e) {}
+    }
+
+    void handleShortcutIntent(Intent i) {
+        if (i == null || !"com.hassan.murshid.SHORTCUT".equals(i.getAction())) return;
+        String m = i.getStringExtra("mode");
+        if (m == null) return;
+        i.setAction(null);
+        pendingShortcut = m; shortcutTries = 0;
+        ui.postDelayed(this::runPendingShortcut, 1500);
+    }
+
+    void retryShortcut() {
+        if (++shortcutTries < 8) ui.postDelayed(this::runPendingShortcut, 1500); else pendingShortcut = null;
+    }
+
+    void runPendingShortcut() {
+        if (pendingShortcut == null) return;
+        if (camera == null || !resumed) { retryShortcut(); return; }
+        if (galleryOpen) closeGallery();
+        if (recording) { pendingShortcut = null; return; }
+        String a = pendingShortcut;
+        if (a.equals("selfie")) {
+            pendingShortcut = null;
+            if (!selfieOn) toggleSelfie(); else say("وضع السيلفي شغال", true);
+            return;
+        }
+        if (selfieOn) { toggleSelfie(); retryShortcut(); return; }
+        if (useFront) {
+            closeCamera(); useFront = false; prefs.edit().putBoolean("front", false).apply(); openCamera();
+            retryShortcut(); return;
+        }
+        pendingShortcut = null;
+        if (a.equals("video")) startVideo(); else startTimer(3);
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handleShortcutIntent(i);
+    }
+
     // ---------- settings ----------
     void refreshSettingsUi() {
         String vn = volMode == 0 ? "زيادة صورة ونقص فيديو" : "الاتنين صورة";
@@ -683,6 +762,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             btnSwitch.setText(useFront ? "تبديل الكاميرا: الأمامية" : "تبديل الكاميرا: الخلفية");
             btnSwitch.setContentDescription("تبديل الكاميرا بين الخلفية والأمامية. الآن " + (useFront ? "الأمامية" : "الخلفية"));
             lastMsg = ""; noFaceCount = 0; okCount = 0;
+            applyShutter();
         } catch (Exception e) {
             closeCamera();
             say("تعذر فتح الكاميرا", true);
@@ -1524,4 +1604,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-    }
+                }
