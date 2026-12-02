@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -152,6 +153,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnVideo = mkButton("بدء تسجيل فيديو", "بدء تسجيل فيديو", v -> toggleVideo());
         btnSwitch = mkButton("تبديل الكاميرا: الخلفية", "تبديل الكاميرا بين الخلفية والأمامية. الآن الخلفية", v -> switchCamera());
         btnMode = mkButton("الوضع: أنا (وجه وزاوية)", "تبديل الوضع. الآن وضع أنا، توجيه الوجه والزاوية", v -> switchMode());
+        btnSelfie = mkButton("وضع السيلفي: مقفول", "وضع السيلفي. يفتح الكاميرا الأمامية ويوجهك لحد ما وشك يتظبط، وبعدين يعد تلاتة ويصور. الآن مقفول", v -> toggleSelfie());
         btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
         btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
@@ -182,8 +184,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
@@ -388,8 +391,58 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
     }
 
+    void toggleSelfie() {
+        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        selfieOn = !selfieOn;
+        if (selfieOn) {
+            selfiePrevFront = useFront;
+            if (sceneMode) { sceneMode = false; prefs.edit().putBoolean("scene", false).apply(); updateModeUi(); }
+            if (!useFront) { closeCamera(); useFront = true; prefs.edit().putBoolean("front", true).apply(); openCamera(); }
+            chkGuide.setChecked(true);
+            chkAuto.setOnCheckedChangeListener(null);
+            chkAuto.setChecked(true);
+            chkAuto.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("auto", on).apply(); say(on ? "التقاط تلقائي شغال. لما الكادر يتظبط هعد تلاتة وأصور" : "التقاط تلقائي مقفول", true); });
+            btnSelfie.setText("وضع السيلفي: شغال");
+            btnSelfie.setContentDescription("وضع السيلفي. الآن شغال. اضغط لإيقافه");
+            lastMsg = ""; noFaceCount = 0; okCount = 0;
+            say("وضع السيلفي شغال. الكاميرا الأمامية. هوجهك لحد ما وشك يتظبط، وبعدين هعد تلاتة وأصور", true);
+        } else {
+            chkAuto.setOnCheckedChangeListener(null);
+            chkAuto.setChecked(false);
+            chkAuto.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("auto", on).apply(); say(on ? "التقاط تلقائي شغال. لما الكادر يتظبط هعد تلاتة وأصور" : "التقاط تلقائي مقفول", true); });
+            prefs.edit().putBoolean("auto", false).apply();
+            if (!selfiePrevFront) { closeCamera(); useFront = false; prefs.edit().putBoolean("front", false).apply(); openCamera(); }
+            btnSelfie.setText("وضع السيلفي: مقفول");
+            btnSelfie.setContentDescription("وضع السيلفي. الآن مقفول. اضغط لتشغيله");
+            say("وضع السيلفي اتقفل", true);
+        }
+    }
+
+    // shake check before the shot: say hold steady, wait until the hand is still, say OK, shoot
+    void shootWhenSteady() {
+        if (shakeLevel <= 0.35f) { countdownRunning = false; takePhoto(); return; }
+        say("ثبّت إيدك", true);
+        final long t0 = SystemClock.elapsedRealtime();
+        final int[] calm = {0};
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!countdownRunning || camera == null) { countdownRunning = false; return; }
+                boolean timeout = SystemClock.elapsedRealtime() - t0 > 7000;
+                if (shakeLevel <= 0.3f) calm[0]++; else calm[0] = 0;
+                if (calm[0] >= 3 || timeout) {
+                    say("تمام", true);
+                    ui.postDelayed(() -> { countdownRunning = false; takePhoto(); }, 500);
+                    return;
+                }
+                if (SystemClock.elapsedRealtime() - lastSpoken > 3500) say("ثبّت إيدك", true);
+                ui.postDelayed(this, 300);
+            }
+        }, 300);
+    }
+
     void switchCamera() {
         if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (selfieOn) { selfieOn = false; btnSelfie.setText("وضع السيلفي: مقفول"); btnSelfie.setContentDescription("وضع السيلفي. الآن مقفول. اضغط لتشغيله"); }
         closeCamera();
         useFront = !useFront;
         prefs.edit().putBoolean("front", useFront).apply();
@@ -571,6 +624,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
             gyroSum += (float) Math.sqrt(e.values[0]*e.values[0] + e.values[1]*e.values[1] + e.values[2]*e.values[2]);
             gyroN++;
+            shakeLevel = 0.9f * shakeLevel + 0.1f * (float) Math.sqrt(e.values[0]*e.values[0] + e.values[1]*e.values[1] + e.values[2]*e.values[2]);
         } else if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
             gAx = 0.8f * gAx + 0.2f * e.values[0];
             gAy = 0.8f * gAy + 0.2f * e.values[1];
@@ -834,7 +888,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     void tick(int left, int total) {
         ui.postDelayed(() -> {
             if (!countdownRunning || camera == null) { countdownRunning = false; return; }
-            if (left <= 0) { countdownRunning = false; takePhoto(); return; }
+            if (left <= 0) { shootWhenSteady(); return; }
             if (left <= 3) say(String.valueOf(left), true);
             tick(left - 1, total);
         }, 1000);
@@ -847,7 +901,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         say("الكادر مظبوط، ثبّت، هصور بعد تلاتة", true);
         ui.postDelayed(() -> { if (countdownRunning) say("اتنين", true); }, 1500);
         ui.postDelayed(() -> { if (countdownRunning) say("واحد", true); }, 2500);
-        ui.postDelayed(() -> { if (countdownRunning) { countdownRunning = false; takePhoto(); } }, 3500);
+        ui.postDelayed(() -> { if (countdownRunning) shootWhenSteady(); }, 3500);
     }
 
     // recording monitor: time + mic level
