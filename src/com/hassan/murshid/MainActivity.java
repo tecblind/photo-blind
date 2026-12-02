@@ -78,6 +78,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     boolean autoVidOn = false; Button btnAutoVid; long autoVidCooldownUntil = 0;
     CheckBox chkAutoFlash, chkBurst; int burstN = 0;
     CheckBox chkAutoFace; boolean hadFace = false; long faceLostAt = 0, autoFaceCooldownUntil = 0;
+    CheckBox chkAutoVidFace; long autoVidFaceCooldownUntil = 0;
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
@@ -136,7 +137,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkBurst.setChecked(prefs.getBoolean("burst", false));
         chkBurst.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("burst", on).apply(); say(on ? "تصوير تلات لقطات شغال. كل ضغطة هتصور تلات لقطات ورا بعض وأحفظ الأوضح فيهم" : "تصوير تلات لقطات اتقفل", true); });
         chkAutoFace.setChecked(prefs.getBoolean("autoface", false));
-        chkAutoFace.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autoface", on).apply(); if (on) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); } say(on ? "الالتقاط التلقائي عند ظهور شخص شغال. أول ما شخص يظهر في الكادر هقولك وأعد تلاتة وأصور" : "الالتقاط التلقائي عند ظهور شخص اتقفل", true); });
+        chkAutoFace.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autoface", on).apply(); if (on) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); } say(on ? "الالتقاط التلقائي عند ظهور شخص شغال. أول ما شخص يظهر في الكادر هقولك وأعد تلاتة وأصور، في كل الأوضاع حتى وضع المشهد" : "الالتقاط التلقائي عند ظهور شخص اتقفل", true); });
+        chkAutoVidFace.setChecked(prefs.getBoolean("autovidface", false));
+        chkAutoVidFace.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autovidface", on).apply(); if (on) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); } say(on ? "بدء الفيديو التلقائي عند ظهور شخص شغال. أول ما شخص يظهر في الكادر هعلن وأعد تلاتة وأبدأ تسجيل، في كل الأوضاع حتى وضع المشهد. التسجيل مش بيقف لوحده، وقّفه بنفسك" : "بدء الفيديو التلقائي عند ظهور شخص اتقفل", true); });
+        if (chkAutoVidFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
         if (chkAutoFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
@@ -342,6 +346,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnTime = mkButton("مدة التسجيل", "كام مدة التسجيل", v -> sayRecTime());
         chkAutoFace = new CheckBox(this);
         chkAutoFace.setText("التقاط تلقائي أول ما شخص يظهر في الكادر");
+        chkAutoVidFace = new CheckBox(this);
+        chkAutoVidFace.setText("بدء فيديو تلقائي أول ما شخص يظهر في الكادر");
+        chkAutoVidFace.setTextColor(Color.WHITE);
+        chkAutoVidFace.setTextSize(18);
         chkAutoFace.setTextColor(Color.WHITE);
         chkAutoFace.setTextSize(18);
         chkAuto = new CheckBox(this);
@@ -373,7 +381,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -991,6 +999,36 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }, 300);
     }
 
+    // appearance trigger shared by the photo and video auto modes: fires once when a face shows up after the frame was empty for a while
+    void appearanceTick(List<float[]> faces) {
+        if (camera == null) return;
+        long nowAF = SystemClock.elapsedRealtime();
+        if (!faces.isEmpty()) {
+            if (!hadFace && nowAF - faceLostAt >= 2500 && !countdownRunning && !recording) {
+                if (chkAutoVidFace.isChecked() && nowAF >= autoVidFaceCooldownUntil) {
+                    autoVidFaceCooldownUntil = nowAF + 15000;
+                    autoVidFaceStart();
+                } else if (chkAutoFace.isChecked() && nowAF >= autoFaceCooldownUntil) {
+                    autoFaceCooldownUntil = nowAF + 12000;
+                    autoFaceShot();
+                }
+            }
+            hadFace = true;
+        } else if (hadFace) {
+            hadFace = false; faceLostAt = nowAF;
+        }
+    }
+
+    // auto-start video when a person appears: announce, count down from three, wait for steadiness, start recording
+    void autoVidFaceStart() {
+        if (countdownRunning || recording || camera == null) return;
+        countdownRunning = true;
+        say("ظهر شخص في الكادر، هبدأ تسجيل فيديو بعد تلاتة", true);
+        ui.postDelayed(() -> { if (countdownRunning) say("اتنين", true); }, 1500);
+        ui.postDelayed(() -> { if (countdownRunning) say("واحد", true); }, 2500);
+        ui.postDelayed(() -> { if (countdownRunning) startVidWhenSteady(); else countdownRunning = false; }, 3500);
+    }
+
     // auto capture on person appearing: announce, count down from three, wait for steadiness, shoot
     void autoFaceShot() {
         if (countdownRunning || recording || camera == null) return;
@@ -1358,6 +1396,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     void stopVideo(boolean announce) {
         autoVidCooldownUntil = SystemClock.elapsedRealtime() + 30000;
+        autoVidFaceCooldownUntil = SystemClock.elapsedRealtime() + 30000;
         boolean ok = true;
         ui.removeCallbacks(recTick);
         try { recorder.stop(); } catch (RuntimeException e) { ok = false; }
@@ -1555,7 +1594,6 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
         lastMean = sum / (float) (dw * dh);
 
-        if (sceneMode) { lastFaces = new ArrayList<>(); lastFaceLuma = 0; lastBgLuma = lastMean; if (chkGuide.isChecked()) guideScene(false); return; }
         if (motionOn) computeMotion(lum, dw, dh);
         List<float[]> faces = new ArrayList<>();
         long nowT = SystemClock.elapsedRealtime();
@@ -1578,19 +1616,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             bmp.recycle();
         }
         lastFaces = faces;
-        // auto capture when a person appears: fire once when a face shows up after the frame was empty for a while
-        if (chkAutoFace.isChecked() && !countdownRunning && !recording && camera != null) {
-            long nowAF = SystemClock.elapsedRealtime();
-            if (!faces.isEmpty()) {
-                if (!hadFace && nowAF - faceLostAt >= 2500 && nowAF >= autoFaceCooldownUntil) {
-                    autoFaceCooldownUntil = nowAF + 12000;
-                    autoFaceShot();
-                }
-                hadFace = true;
-            } else if (hadFace) {
-                hadFace = false; faceLostAt = nowAF;
-            }
+        if (sceneMode) {
+            // scene mode now detects faces too, so the appearance triggers work when filming other people
+            lastFaceLuma = 0; lastBgLuma = lastMean;
+            appearanceTick(faces);
+            if (chkGuide.isChecked()) guideScene(false);
+            return;
         }
+        appearanceTick(faces);
         // luminance inside the biggest face vs outside
         lastFaceLuma = 0; lastBgLuma = lastMean;
         float[] big = biggest(faces);
@@ -1870,4 +1903,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-                                                                           }
+                    }
