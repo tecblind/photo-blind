@@ -69,7 +69,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
 
     static final String TELEGRAM = "https://t.me/tecblind";
@@ -155,6 +155,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnMode = mkButton("الوضع: أنا (وجه وزاوية)", "تبديل الوضع. الآن وضع أنا، توجيه الوجه والزاوية", v -> switchMode());
         btnSelfie = mkButton("وضع السيلفي: مقفول", "وضع السيلفي. يفتح الكاميرا الأمامية ويوجهك لحد ما وشك يتظبط، وبعدين يعد تلاتة ويصور. الآن مقفول", v -> toggleSelfie());
         btnGroup = mkButton("وضع الصورة الجماعية: مقفول", "وضع الصورة الجماعية. يقولك لما الكل يبقى في الكادر، أو مين مقطوع من أنهي ناحية. الآن مقفول", v -> toggleGroup());
+        btnAutoZoom = mkButton("التقريب التلقائي: مقفول", "التقريب التلقائي على الوش. يقرّب لوحده لحد ما الوش يتظبط، وبعدين يقول تمام جاهز ويصور. الآن مقفول", v -> toggleAutoZoom());
         btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
         btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
@@ -185,10 +186,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2z = row(); row2z.addView(btnAutoZoom, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(panel);
@@ -391,6 +393,70 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(p);
         } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
+    }
+
+    void setZoomIdx(int n) throws Exception {
+        Camera.Parameters p = camera.getParameters();
+        int mz = p.getMaxZoom();
+        n = Math.max(0, Math.min(mz, n));
+        p.setZoom(n);
+        camera.setParameters(p);
+        zoomStep = Math.min(5, Math.round(n / (float) Math.max(1, mz / 5)));
+        lastZoomAt = SystemClock.elapsedRealtime();
+        lastMsg = ""; okCount = 0;
+    }
+
+    void toggleAutoZoom() {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        try {
+            if (!camera.getParameters().isZoomSupported()) { say("التقريب مش متاح على الكاميرا دي", true); return; }
+        } catch (Exception e) { say("تعذر تشغيل التقريب التلقائي", true); return; }
+        autoZoomOn = !autoZoomOn;
+        btnAutoZoom.setText(autoZoomOn ? "التقريب التلقائي: شغال" : "التقريب التلقائي: مقفول");
+        btnAutoZoom.setContentDescription("التقريب التلقائي على الوش. الآن " + (autoZoomOn ? "شغال. اضغط لإيقافه" : "مقفول. اضغط لتشغيله"));
+        if (autoZoomOn) {
+            if (sceneMode) { sceneMode = false; prefs.edit().putBoolean("scene", false).apply(); updateModeUi(); }
+            chkGuide.setChecked(true);
+            if (!chkAuto.isChecked()) chkAuto.setChecked(true);
+            lastMsg = ""; okCount = 0; noFaceCount = 0;
+            say("التقريب التلقائي شغال. هقرّب على الوش لوحدي، وبعدين أقول تمام جاهز وأصور", true);
+        } else {
+            try { setZoomIdx(0); } catch (Exception e) {}
+            say("التقريب التلقائي اتقفل. رجّعت التقريب للوضع العادي", true);
+        }
+    }
+
+    // returns true when it changed the zoom (or is waiting for it to settle), so guidance should skip this round
+    boolean autoZoomTick() {
+        if (camera == null || recording || countdownRunning || sceneMode) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastZoomAt < 1400) return true;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            if (!p.isZoomSupported()) return false;
+            int mz = p.getMaxZoom(), cur = p.getZoom();
+            List<Integer> zr = p.getZoomRatios();
+            int step = Math.max(1, mz / 10);
+            int cap = mz;
+            if (zr != null) { cap = 0; for (int i = 0; i < zr.size(); i++) if (zr.get(i) <= 300) cap = i; }
+            if (lastFaces.isEmpty()) {
+                if (noFaceCount >= 3 && cur > 0) { setZoomIdx(cur - step * 2); say("بوسّع الكادر عشان ألاقي الوش", false); return true; }
+                return false;
+            }
+            float l = 9, r = -9, t = 9, b = -9;
+            for (float[] q : lastFaces) { l = Math.min(l, q[0] - q[2] / 2); r = Math.max(r, q[0] + q[2] / 2); t = Math.min(t, q[1] - q[3] / 2); b = Math.max(b, q[1] + q[3] / 2); }
+            float w = r - l;
+            if (w < 0.28f && cur < cap) {
+                int nxt = Math.min(cap, cur + step);
+                float ratio = zr != null ? zr.get(nxt) / (float) zr.get(cur) : 1.2f;
+                boolean fits = 0.5f + (l - 0.5f) * ratio >= 0.04f && 0.5f + (r - 0.5f) * ratio <= 0.96f
+                        && 0.5f + (t - 0.5f) * ratio >= 0.03f && 0.5f + (b - 0.5f) * ratio <= 0.97f;
+                if (fits) { setZoomIdx(nxt); say("بقرّب على الوش", false); return true; }
+            } else if (w > 0.7f && cur > 0) {
+                setZoomIdx(cur - step); say("بوسّع الكادر شوية", false); return true;
+            }
+        } catch (Exception e) {}
+        return false;
     }
 
     void toggleGroup() {
@@ -835,6 +901,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             say(sb.toString(), true);
             return;
         }
+        if (autoZoomOn && autoZoomTick()) return;
         String fm = framingMessage();
         if (fm != null && fm.startsWith("مفيش")) {
             noFaceCount++;
@@ -846,7 +913,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (fm != null) { msg = fm; okCount = 0; }
         else if (tm != null) { msg = tm; okCount = 0; }
         else if (li != null) { msg = li; okCount = 0; }
-        else { okCount++; msg = groupOn ? "تمام، الكل في الكادر، " + (lastFaces.size() == 1 ? "وش واحد" : lastFaces.size() + " وشوش") : "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && okCount >= 3) { okCount = 0; autoShot(); return; } }
+        else { okCount++; msg = (autoZoomOn && !groupOn) ? "تمام جاهز" : groupOn ? "تمام، الكل في الكادر، " + (lastFaces.size() == 1 ? "وش واحد" : lastFaces.size() + " وشوش") : "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && okCount >= 3) { okCount = 0; autoShot(); return; } }
         // announce a change in the number of faces (needs two matching readings in a row)
         int nf = lastFaces.size();
         if (nf == pendCount) pendRuns++; else { pendCount = nf; pendRuns = 1; }
