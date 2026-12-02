@@ -1,0 +1,887 @@
+package com.hassan.murshid;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.PointF;
+import android.hardware.Camera;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.media.CamcorderProfile;
+import android.media.FaceDetector;
+import android.media.MediaRecorder;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.media.MediaMetadataRetriever;
+import java.io.File;
+import java.io.FileInputStream;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.SharedPreferences;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.os.Vibrator;
+import android.os.VibrationEffect;
+import android.provider.MediaStore;
+import android.speech.tts.TextToSpeech;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+
+import java.io.OutputStream;
+import java.nio.ShortBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity implements SurfaceHolder.Callback, SensorEventListener {
+    boolean sceneMode = false;
+    Uri lastMedia = null; String lastMediaType = null;
+    File videoFile;
+    Button btnShare;
+    Handler ui = new Handler(Looper.getMainLooper());
+    SharedPreferences prefs;
+    Button btnTimer, btnZoomIn, btnZoomOut, btnTime;
+    CheckBox chkAuto;
+    int zoomStep = 0;
+    boolean countdownRunning = false;
+    long autoCooldownUntil = 0;
+    int recSeconds = 0, lowAmpCount = 0;
+    long lastMicWarn = 0;
+
+    Button btnMode;
+    SensorManager sm;
+    float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
+
+    static final String TELEGRAM = "https://t.me/tecblind";
+    static final int REQ_PERM = 11;
+
+    FrameLayout root;
+    SurfaceView surface;
+    SurfaceHolder holder;
+    Button btnPhoto, btnVideo, btnSwitch, btnDescribe, btnTelegram;
+    CheckBox chkFlash, chkGuide;
+    TextToSpeech tts;
+    boolean ttsReady = false;
+
+    Camera camera;
+    int camId = -1;
+    boolean useFront = false;
+    boolean surfaceReady = false;
+    boolean resumed = false;
+    boolean recording = false;
+    MediaRecorder recorder;
+    ParcelFileDescriptor videoPfd;
+    Uri videoUri;
+    boolean hwFaces = false;
+    int previewW, previewH;
+    byte[] buf1, buf2;
+    long lastAnalysis = 0;
+    long lastSpoken = 0;
+    String lastMsg = "";
+    int noFaceCount = 0;
+    int okCount = 0;
+    int lastAnnCount = -1, pendCount = -1, pendRuns = 0;
+    volatile List<float[]> hwFaceList = new ArrayList<>();
+    volatile long hwFaceTime = 0;
+    Camera.CameraInfo info = new Camera.CameraInfo();
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        buildUi();
+        prefs = getSharedPreferences("murshid", MODE_PRIVATE);
+        useFront = prefs.getBoolean("front", false);
+        sceneMode = prefs.getBoolean("scene", false);
+        chkGuide.setChecked(prefs.getBoolean("guide", true));
+        chkAuto.setChecked(prefs.getBoolean("auto", false));
+        chkFlash.setChecked(prefs.getBoolean("flash", false));
+        chkGuide.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("guide", on).apply());
+        chkAuto.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("auto", on).apply(); say(on ? "التقاط تلقائي شغال. لما الكادر يتظبط هعد تلاتة وأصور" : "التقاط تلقائي مقفول", true); });
+        updateModeUi();
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("ar"));
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+            }
+        });
+    }
+
+    void buildUi() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        surface = new SurfaceView(this);
+        surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        holder = surface.getHolder();
+        holder.addCallback(this);
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        root.addView(surface, sp);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(0xCC000000);
+        panel.setPadding(16, 16, 16, 16);
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Photo Blind");
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20);
+        title.setGravity(Gravity.CENTER);
+        title.setAccessibilityHeading(true);
+        panel.addView(title);
+
+        btnPhoto = mkButton("التقاط صورة", "التقاط صورة", v -> takePhoto());
+        btnVideo = mkButton("بدء تسجيل فيديو", "بدء تسجيل فيديو", v -> toggleVideo());
+        btnSwitch = mkButton("تبديل الكاميرا: الخلفية", "تبديل الكاميرا بين الخلفية والأمامية. الآن الخلفية", v -> switchCamera());
+        btnMode = mkButton("الوضع: أنا (وجه وزاوية)", "تبديل الوضع. الآن وضع أنا، توجيه الوجه والزاوية", v -> switchMode());
+        btnDescribe = mkButton("وصف الكادر الآن", "وصف الكادر الآن", v -> describeNow());
+        btnTelegram = mkButton("قناة تيليجرام: الكفيف والتقنية", "فتح قناة تيليجرام الكفيف والتقنية", v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM))); } catch (Exception e) { say("تعذر فتح الرابط", true); }
+        });
+        btnTimer = mkButton("مؤقت التقاط 5 ثواني", "التقاط صورة بعد خمس ثواني مع عد تنازلي صوتي", v -> startTimer(5));
+        btnShare = mkButton("مشاركة آخر صورة أو فيديو", "مشاركة آخر صورة أو فيديو تم حفظه", v -> shareLast());
+        btnZoomIn = mkButton("تقريب", "تقريب الصورة", v -> zoom(1));
+        btnZoomOut = mkButton("تبعيد", "تبعيد الصورة", v -> zoom(-1));
+        btnTime = mkButton("مدة التسجيل", "كام مدة التسجيل", v -> sayRecTime());
+        chkAuto = new CheckBox(this);
+        chkAuto.setText("التقاط تلقائي لما الكادر يتظبط");
+        chkAuto.setTextColor(Color.WHITE);
+        chkAuto.setTextSize(18);
+        chkGuide = new CheckBox(this);
+        chkGuide.setText("التوجيه الصوتي");
+        chkGuide.setChecked(true);
+        chkGuide.setTextColor(Color.WHITE);
+        chkGuide.setTextSize(18);
+        chkFlash = new CheckBox(this);
+        chkFlash.setText("الفلاش");
+        chkFlash.setTextColor(Color.WHITE);
+        chkFlash.setTextSize(18);
+        chkFlash.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("flash", on).apply(); applyFlash(on); });
+
+        LinearLayout row1 = row(); row1.addView(btnPhoto, w1()); row1.addView(btnVideo, w1());
+        LinearLayout row2 = row(); row2.addView(btnSwitch, w1()); row2.addView(btnDescribe, w1());
+        LinearLayout row2c = row(); row2c.addView(btnTimer, w1()); row2c.addView(btnTime, w1());
+        LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
+        LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(panel);
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        root.addView(sv, pp);
+        setContentView(root);
+    }
+
+    LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); return l; }
+    LinearLayout.LayoutParams w1() { return new LinearLayout.LayoutParams(0, -2, 1f); }
+
+    Button mkButton(String text, String desc, View.OnClickListener l) {
+        Button bt = new Button(this);
+        bt.setText(text);
+        bt.setContentDescription(desc);
+        bt.setTextSize(16);
+        bt.setOnClickListener(l);
+        return bt;
+    }
+
+    // ---------- speech ----------
+    void say(String s, boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!force && now - lastSpoken < 2200) return;
+        lastSpoken = now;
+        AccessibilityManager am = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (am != null && am.isEnabled() && am.isTouchExplorationEnabled()) {
+            root.announceForAccessibility(s);
+        } else if (ttsReady) {
+            tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "m");
+        }
+    }
+
+    // ---------- permissions / lifecycle ----------
+    boolean hasPerms() {
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sm != null) {
+            Sensor g = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE), a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (g != null) sm.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
+            if (a != null) sm.registerListener(this, a, SensorManager.SENSOR_DELAY_UI);
+        }
+        if (!hasPerms()) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_PERM);
+        } else if (surfaceReady) {
+            openCamera();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (hasPerms()) {
+            if (surfaceReady && resumed) openCamera();
+        } else {
+            say("لازم تسمح للتطبيق بالكاميرا والميكروفون عشان يشتغل", true);
+        }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        if (sm != null) sm.unregisterListener(this);
+        if (recording) stopVideo(false);
+        closeCamera();
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (tts != null) { tts.stop(); tts.shutdown(); }
+        super.onDestroy();
+    }
+
+    @Override public void surfaceCreated(SurfaceHolder h) { surfaceReady = true; if (resumed && hasPerms()) openCamera(); }
+    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {}
+    @Override public void surfaceDestroyed(SurfaceHolder h) { surfaceReady = false; closeCamera(); }
+
+    // ---------- camera ----------
+    void openCamera() {
+        if (camera != null) return;
+        try {
+            int n = Camera.getNumberOfCameras();
+            camId = -1;
+            int want = useFront ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK;
+            for (int i = 0; i < n; i++) {
+                Camera.getCameraInfo(i, info);
+                if (info.facing == want) { camId = i; break; }
+            }
+            if (camId < 0) { say("الكاميرا دي مش موجودة في الموبايل", true); useFront = !useFront; return; }
+            Camera.getCameraInfo(camId, info);
+            camera = Camera.open(camId);
+            Camera.Parameters p = camera.getParameters();
+
+            CamcorderProfile prof = videoProfile();
+            Camera.Size ps = pickPreview(p, prof);
+            p.setPreviewSize(ps.width, ps.height);
+            previewW = ps.width; previewH = ps.height;
+            Camera.Size pic = pickPicture(p, ps);
+            if (pic != null) p.setPictureSize(pic.width, pic.height);
+            List<String> fm = p.getSupportedFocusModes();
+            if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+            p.setRotation(info.orientation % 360);
+            boolean flashOk = p.getSupportedFlashModes() != null && p.getSupportedFlashModes().contains(Camera.Parameters.FLASH_MODE_TORCH);
+            chkFlash.setEnabled(flashOk);
+            if (flashOk && chkFlash.isChecked()) p.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH);
+            if (p.isZoomSupported()) { int mz = p.getMaxZoom(); p.setZoom(Math.min(mz, zoomStep * Math.max(1, mz / 5))); }
+            camera.setParameters(p);
+            camera.setDisplayOrientation(90);
+            camera.setPreviewDisplay(holder);
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+            int sw = root.getWidth();
+            if (sw > 0) {
+                lp = new FrameLayout.LayoutParams(sw, (int) (sw * (double) ps.width / ps.height), Gravity.TOP);
+                surface.setLayoutParams(lp);
+            }
+
+            int sz = previewW * previewH * 3 / 2;
+            buf1 = new byte[sz]; buf2 = new byte[sz];
+            camera.addCallbackBuffer(buf1);
+            camera.addCallbackBuffer(buf2);
+            camera.setPreviewCallbackWithBuffer(previewCb);
+            camera.startPreview();
+
+            hwFaces = p.getMaxNumDetectedFaces() > 0;
+            if (hwFaces) {
+                camera.setFaceDetectionListener((faces, c) -> {
+                    List<float[]> l = new ArrayList<>();
+                    if (faces != null) for (Camera.Face f : faces) {
+                        if (f.score < 30) continue;
+                        float cx = (f.rect.centerX() + 1000f) / 2000f;
+                        float cy = (f.rect.centerY() + 1000f) / 2000f;
+                        float w = f.rect.width() / 2000f;
+                        float h = f.rect.height() / 2000f;
+                        l.add(new float[]{cx, cy, w, h});
+                    }
+                    hwFaceList = l;
+                    hwFaceTime = SystemClock.elapsedRealtime();
+                });
+                try { camera.startFaceDetection(); } catch (Exception e) { hwFaces = false; }
+            }
+            btnSwitch.setText(useFront ? "تبديل الكاميرا: الأمامية" : "تبديل الكاميرا: الخلفية");
+            btnSwitch.setContentDescription("تبديل الكاميرا بين الخلفية والأمامية. الآن " + (useFront ? "الأمامية" : "الخلفية"));
+            lastMsg = ""; noFaceCount = 0; okCount = 0;
+        } catch (Exception e) {
+            closeCamera();
+            say("تعذر فتح الكاميرا", true);
+        }
+    }
+
+    void closeCamera() {
+        if (camera != null) {
+            try { camera.setPreviewCallbackWithBuffer(null); } catch (Exception e) {}
+            try { camera.setFaceDetectionListener(null); camera.stopFaceDetection(); } catch (Exception e) {}
+            try { camera.stopPreview(); } catch (Exception e) {}
+            try { camera.release(); } catch (Exception e) {}
+            camera = null;
+        }
+    }
+
+    CamcorderProfile videoProfile() {
+        if (CamcorderProfile.hasProfile(camId, CamcorderProfile.QUALITY_720P)) return CamcorderProfile.get(camId, CamcorderProfile.QUALITY_720P);
+        return CamcorderProfile.get(camId, CamcorderProfile.QUALITY_HIGH);
+    }
+
+    Camera.Size pickPreview(Camera.Parameters p, CamcorderProfile prof) {
+        List<Camera.Size> l = p.getSupportedPreviewSizes();
+        if (prof != null) for (Camera.Size s : l) if (s.width == prof.videoFrameWidth && s.height == prof.videoFrameHeight) return s;
+        Camera.Size best = null;
+        for (Camera.Size s : l) {
+            if (Math.abs(s.width / (double) s.height - 16.0 / 9) < 0.03 && s.width <= 1280) {
+                if (best == null || s.width > best.width) best = s;
+            }
+        }
+        if (best != null) return best;
+        for (Camera.Size s : l) if (s.width <= 1280 && (best == null || s.width > best.width)) best = s;
+        return best != null ? best : l.get(0);
+    }
+
+    Camera.Size pickPicture(Camera.Parameters p, Camera.Size ps) {
+        double ratio = ps.width / (double) ps.height;
+        Camera.Size best = null;
+        for (Camera.Size s : p.getSupportedPictureSizes()) {
+            if (Math.abs(s.width / (double) s.height - ratio) < 0.03 && (long) s.width * s.height <= 12_000_000L) {
+                if (best == null || (long) s.width * s.height > (long) best.width * best.height) best = s;
+            }
+        }
+        return best;
+    }
+
+    void applyFlash(boolean on) {
+        if (camera == null) return;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            List<String> m = p.getSupportedFlashModes();
+            if (m == null || !m.contains(Camera.Parameters.FLASH_MODE_TORCH)) { say("الفلاش مش متاح في الكاميرا دي", true); return; }
+            p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            camera.setParameters(p);
+        } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
+    }
+
+    void switchCamera() {
+        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        closeCamera();
+        useFront = !useFront;
+        prefs.edit().putBoolean("front", useFront).apply();
+        openCamera();
+        say(useFront ? "الكاميرا الأمامية" : "الكاميرا الخلفية", true);
+    }
+
+    // ---------- shooting ----------
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_VOLUME_UP) { if (e.getRepeatCount() == 0) takePhoto(); return true; }
+        if (code == KeyEvent.KEYCODE_VOLUME_DOWN) { if (e.getRepeatCount() == 0) toggleVideo(); return true; }
+        return super.onKeyDown(code, e);
+    }
+    @Override public boolean onKeyUp(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) return true;
+        return super.onKeyUp(code, e);
+    }
+
+    void takePhoto() {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        try {
+            camera.takePicture(null, null, (data, c) -> {
+                boolean ok = savePhoto(data);
+                try { c.startPreview(); } catch (Exception e) {}
+                try { if (hwFaces) c.startFaceDetection(); } catch (Exception e) {}
+                try { c.setPreviewCallbackWithBuffer(previewCb); c.addCallbackBuffer(buf1); c.addCallbackBuffer(buf2); } catch (Exception e) {}
+                say(ok ? "تم التقاط الصورة وحفظها" : "فشل حفظ الصورة", true);
+            });
+        } catch (Exception e) { say("تعذر التقاط الصورة", true); }
+    }
+
+    boolean savePhoto(byte[] data) {
+        try {
+            ContentResolver cr = getContentResolver();
+            ContentValues v = new ContentValues();
+            String name = "Photoblind_" + System.currentTimeMillis() + ".jpg";
+            v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+            v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            v.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Photoblind");
+            Uri u = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            OutputStream os = cr.openOutputStream(u);
+            os.write(data); os.close();
+            lastMedia = u; lastMediaType = "image/jpeg";
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    void toggleVideo() {
+        if (recording) stopVideo(true); else startVideo();
+    }
+
+    void startVideo() {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        try {
+            File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            videoFile = new File(dir, "Photoblind_" + System.currentTimeMillis() + ".mp4");
+            camera.unlock();
+            recorder = new MediaRecorder();
+            recorder.setCamera(camera);
+            recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+            recorder.setVideoSource(MediaRecorder.VideoSource.CAMERA);
+            recorder.setProfile(videoProfile());
+            recorder.setOutputFile(videoFile.getAbsolutePath());
+            recorder.setOrientationHint(info.orientation % 360);
+            recorder.setPreviewDisplay(holder.getSurface());
+            recorder.prepare();
+            recorder.start();
+            recording = true;
+            recSeconds = 0; lowAmpCount = 0; lastMicWarn = 0;
+            ui.postDelayed(recTick, 1000);
+            btnVideo.setText("إيقاف التسجيل");
+            btnVideo.setContentDescription("إيقاف تسجيل الفيديو");
+            say("بدأ التسجيل", true);
+        } catch (Exception e) {
+            cleanupRecorder(true);
+            try { camera.lock(); } catch (Exception x) {}
+            say("تعذر بدء التسجيل", true);
+        }
+    }
+
+    void stopVideo(boolean announce) {
+        boolean ok = true;
+        ui.removeCallbacks(recTick);
+        try { recorder.stop(); } catch (RuntimeException e) { ok = false; }
+        try { recorder.reset(); recorder.release(); } catch (Exception e) {}
+        recorder = null;
+        final File f = videoFile;
+        videoFile = null;
+        recording = false;
+        btnVideo.setText("بدء تسجيل فيديو");
+        btnVideo.setContentDescription("بدء تسجيل فيديو");
+        closeCamera();
+        if (resumed && surfaceReady) openCamera();
+        if (!ok || f == null) {
+            if (f != null) f.delete();
+            if (announce) say("التسجيل كان قصير جدا ولم يُحفظ", true);
+            return;
+        }
+        if (announce) say("جاري حفظ الفيديو", true);
+        new Thread(() -> finishVideo(f, announce)).start();
+    }
+
+    // verify the finished file, then publish it to the gallery in one piece
+    void finishVideo(File f, boolean announce) {
+        long durMs = 0;
+        try {
+            MediaMetadataRetriever r = new MediaMetadataRetriever();
+            r.setDataSource(f.getAbsolutePath());
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            String hv = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO);
+            r.release();
+            durMs = d == null ? 0 : Long.parseLong(d);
+            if (!"yes".equals(hv)) durMs = 0;
+        } catch (Exception e) { durMs = 0; }
+        if (durMs < 300 || f.length() < 2000) {
+            f.delete();
+            if (announce) ui.post(() -> say("الفيديو ما اتسجلش صح ولم يُحفظ", true));
+            return;
+        }
+        Uri u = null;
+        boolean ok = false;
+        try {
+            ContentResolver cr = getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Video.Media.DISPLAY_NAME, f.getName());
+            v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Photoblind");
+            v.put(MediaStore.Video.Media.IS_PENDING, 1);
+            u = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+            ParcelFileDescriptor pfd = cr.openFileDescriptor(u, "w");
+            java.io.FileOutputStream os = new java.io.FileOutputStream(pfd.getFileDescriptor());
+            FileInputStream is = new FileInputStream(f);
+            byte[] b = new byte[64 * 1024];
+            int n;
+            long total = 0;
+            while ((n = is.read(b)) > 0) { os.write(b, 0, n); total += n; }
+            os.flush();
+            try { pfd.getFileDescriptor().sync(); } catch (Exception e) {}
+            os.close(); is.close(); pfd.close();
+            ok = total == f.length();
+            ContentValues v2 = new ContentValues();
+            v2.put(MediaStore.Video.Media.IS_PENDING, 0);
+            cr.update(u, v2, null, null);
+        } catch (Exception e) { ok = false; }
+        if (ok) {
+            f.delete();
+            lastMedia = u; lastMediaType = "video/mp4";
+            final long sec = durMs / 1000;
+            if (announce) ui.post(() -> say("تم حفظ الفيديو كامل، مدته " + sec + " ثانية", true));
+        } else {
+            try { if (u != null) getContentResolver().delete(u, null, null); } catch (Exception e) {}
+            if (announce) ui.post(() -> say("فشل حفظ الفيديو في المعرض، النسخة محفوظة جوه التطبيق", true));
+        }
+    }
+
+    void cleanupRecorder(boolean delete) {
+        try { if (recorder != null) { recorder.reset(); recorder.release(); } } catch (Exception e) {}
+        recorder = null;
+        if (delete && videoFile != null) { videoFile.delete(); }
+        videoFile = null;
+    }
+
+    void shareLast() {
+        if (lastMedia == null) { say("مفيش صورة أو فيديو اتحفظ في الجلسة دي", true); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType(lastMediaType);
+            i.putExtra(Intent.EXTRA_STREAM, lastMedia);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent c = Intent.createChooser(i, "مشاركة");
+            c.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(c);
+        } catch (Exception e) { say("تعذرت المشاركة", true); }
+    }
+
+    @Override public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+            gyroSum += (float) Math.sqrt(e.values[0]*e.values[0] + e.values[1]*e.values[1] + e.values[2]*e.values[2]);
+            gyroN++;
+        } else if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            gAx = 0.8f * gAx + 0.2f * e.values[0];
+            gAy = 0.8f * gAy + 0.2f * e.values[1];
+        }
+    }
+    @Override public void onAccuracyChanged(Sensor s, int a) {}
+
+    void switchMode() {
+        sceneMode = !sceneMode;
+        prefs.edit().putBoolean("scene", sceneMode).apply();
+        updateModeUi();
+        lastMsg = ""; noFaceCount = 0;
+        say(sceneMode ? "وضع المشهد. هوجهك في الإضاءة وثبات الموبايل" : "وضع أنا. هوجهك في الوجه والزاوية", true);
+    }
+
+    void updateModeUi() {
+        String t = sceneMode ? "الوضع: مشهد (إضاءة وثبات)" : "الوضع: أنا (وجه وزاوية)";
+        btnMode.setText(t);
+        btnMode.setContentDescription("تبديل الوضع. الآن " + (sceneMode ? "وضع مشهد، توجيه الإضاءة والثبات" : "وضع أنا، توجيه الوجه والزاوية"));
+    }
+
+    // tilt: null if upright. The phone leans left when roll > 0, so say which way to tilt it back.
+    String tiltMessage() {
+        if (Math.abs(gAy) < 5) return null;
+        double roll = Math.toDegrees(Math.atan2(gAx, gAy));
+        if (roll > 8) return "الموبايل مايل شمال، ميّله يمين شوية";
+        if (roll < -8) return "الموبايل مايل يمين، ميّله شمال شوية";
+        return null;
+    }
+
+    String posWord(float x) { return x < 0.4f ? "ناحية الشمال" : (x > 0.6f ? "ناحية اليمين" : "في النص"); }
+
+    String facesDescription() {
+        int n = lastFaces.size();
+        if (n == 0) return "مفيش وش في الكادر";
+        if (n == 1) return "في وش واحد " + posWord(lastFaces.get(0)[0]);
+        List<float[]> sorted = new ArrayList<>(lastFaces);
+        java.util.Collections.sort(sorted, (a, b) -> Float.compare(a[0], b[0]));
+        StringBuilder sb = new StringBuilder(n == 2 ? "في وشين: " : "في " + n + " وشوش: ");
+        for (int i = 0; i < sorted.size(); i++) {
+            if (i > 0) sb.append("، ");
+            sb.append(posWord(sorted.get(i)[0]));
+        }
+        return sb.toString();
+    }
+
+    // scene mode: steadiness + tilt + light
+    String sceneMessage() {
+        float shake = gyroN > 0 ? gyroSum / gyroN : 0;
+        gyroSum = 0; gyroN = 0;
+        double roll = Math.toDegrees(Math.atan2(gAx, gAy));
+        if (shake > 0.35f) return "الموبايل بيهتز، ثبّته";
+        String tm = tiltMessage();
+        if (tm != null) return tm;
+        return lightIssue();
+    }
+
+    // ---------- analysis ----------
+    final Camera.PreviewCallback previewCb = (data, c) -> {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastAnalysis >= 700 && !recordingBusy()) {
+            lastAnalysis = now;
+            try { analyze(data); } catch (Exception e) {}
+        }
+        try { c.addCallbackBuffer(data); } catch (Exception e) {}
+    };
+    boolean recordingBusy() { return false; }
+
+    // result of last analysis
+    float lastMean = 128, lastFaceLuma = 0, lastBgLuma = 0;
+    List<float[]> lastFaces = new ArrayList<>();
+
+    void analyze(byte[] nv21) {
+        final int W = previewW, H = previewH;
+        final int step = 4;
+        final int dw = H / step / 2 * 2; // rotated width
+        final int dh = W / step;         // rotated height
+        short[] px = new short[dw * dh];
+        int[] lum = new int[dw * dh];
+        long sum = 0;
+        for (int sy = 0; sy < H / step * step && sy / step < dw; sy++) {
+            if (sy % step != 0) continue;
+            for (int sx = 0; sx < W / step * step; sx++) {
+                if (sx % step != 0) continue;
+                int y = nv21[sy * W + sx] & 0xFF;
+                int x2 = dw - 1 - (sy / step); // rotate 90 CW
+                int y2 = sx / step;
+                if (x2 < 0 || x2 >= dw || y2 >= dh) continue;
+                if (useFront) x2 = dw - 1 - x2; // mirror to match the preview
+                px[y2 * dw + x2] = (short) (((y >> 3) << 11) | ((y >> 2) << 5) | (y >> 3));
+                lum[y2 * dw + x2] = y;
+                sum += y;
+            }
+        }
+        lastMean = sum / (float) (dw * dh);
+
+        if (sceneMode) { lastFaces = new ArrayList<>(); lastFaceLuma = 0; lastBgLuma = lastMean; if (chkGuide.isChecked()) guideScene(false); return; }
+        List<float[]> faces = new ArrayList<>();
+        long nowT = SystemClock.elapsedRealtime();
+        if (hwFaces) {
+            if (nowT - hwFaceTime < 1500) faces.addAll(hwFaceList);
+        } else {
+            Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.RGB_565);
+            bmp.copyPixelsFromBuffer(ShortBuffer.wrap(px));
+            FaceDetector fd = new FaceDetector(dw, dh, 3);
+            FaceDetector.Face[] fs = new FaceDetector.Face[3];
+            int n = fd.findFaces(bmp, fs);
+            for (int i = 0; i < n; i++) {
+                if (fs[i] == null || fs[i].confidence() < 0.4f) continue;
+                PointF m = new PointF();
+                fs[i].getMidPoint(m);
+                float fw = fs[i].eyesDistance() * 2.4f / dw;
+                float fh = fw * dw / dh * 1.3f;
+                faces.add(new float[]{m.x / dw, (m.y / dh) + fh * 0.1f, fw, fh});
+            }
+            bmp.recycle();
+        }
+        lastFaces = faces;
+        // luminance inside the biggest face vs outside
+        lastFaceLuma = 0; lastBgLuma = lastMean;
+        float[] big = biggest(faces);
+        if (big != null) {
+            int x0 = Math.max(0, (int) ((big[0] - big[2] / 2) * dw)), x1 = Math.min(dw, (int) ((big[0] + big[2] / 2) * dw));
+            int y0 = Math.max(0, (int) ((big[1] - big[3] / 2) * dh)), y1 = Math.min(dh, (int) ((big[1] + big[3] / 2) * dh));
+            long fs2 = 0; int fc = 0;
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { fs2 += lum[y * dw + x]; fc++; }
+            if (fc > 20) {
+                lastFaceLuma = fs2 / (float) fc;
+                int bc = dw * dh - fc;
+                if (bc > 0) lastBgLuma = (sum - fs2) / (float) bc;
+            }
+        }
+        if (chkGuide.isChecked()) guide(false);
+    }
+
+    float[] biggest(List<float[]> faces) {
+        float[] b = null;
+        for (float[] f : faces) if (b == null || f[2] > b[2]) b = f;
+        return b;
+    }
+
+    String lightIssue() {
+        if (lastMean < 50) return "الإضاءة ضعيفة، افتح نور أو شغّل الفلاش";
+        if (lastMean > 205) return "الإضاءة قوية أوي";
+        if (lastFaceLuma > 0 && lastBgLuma > 90 && lastFaceLuma < lastBgLuma * 0.6f) return "النور جاي من ورا، لف ناحية النور";
+        if (lastFaceLuma > 0 && lastFaceLuma < 55) return "الوش مضلم، زوّد النور";
+        return null;
+    }
+
+    // returns the guidance sentence for the current state (null = all good)
+    String framingMessage() {
+        float[] f = biggest(lastFaces);
+        if (f == null) return "مفيش وش في الكادر";
+        if (lastFaces.size() > 1) {
+            float l = 9, r = -9, t = 9, b = -9;
+            for (float[] q : lastFaces) { l = Math.min(l, q[0] - q[2] / 2); r = Math.max(r, q[0] + q[2] / 2); t = Math.min(t, q[1] - q[3] / 2); b = Math.max(b, q[1] + q[3] / 2); }
+            f = new float[]{(l + r) / 2, (t + b) / 2, r - l, b - t};
+        }
+        float cx = f[0], cy = f[1], fw = f[2], fh = f[3];
+        float left = cx - fw / 2, right = cx + fw / 2, top = cy - fh / 2, bottom = cy + fh / 2;
+        if (fw > 0.75f) return "قريب أوي، ابعد الموبايل شوية";
+        if (fw < 0.2f) return "بعيد، قرّب الموبايل";
+        if (left < 0.02f || cx < 0.35f) return "حرّك الموبايل ناحية الشمال";
+        if (right > 0.98f || cx > 0.65f) return "حرّك الموبايل ناحية اليمين";
+        if (top < 0.02f || cy < 0.28f) return "ارفع الموبايل لفوق شوية";
+        if (bottom > 0.98f || cy > 0.6f) return "نزّل الموبايل لتحت شوية";
+        return null;
+    }
+
+    void guide(boolean describe) {
+        if (describe) {
+            String fm = framingMessage();
+            String li = lightIssue();
+            int n = lastFaces.size();
+            StringBuilder sb = new StringBuilder();
+            sb.append(facesDescription()).append(". ");
+            if (n > 0) sb.append(fm == null ? "الكادر مظبوط. " : fm + ". ");
+            String tm0 = tiltMessage();
+            if (tm0 != null) sb.append(tm0).append(". ");
+            sb.append(li == null ? "الإضاءة كويسة." : li);
+            say(sb.toString(), true);
+            return;
+        }
+        String fm = framingMessage();
+        if (fm != null && fm.startsWith("مفيش")) {
+            noFaceCount++;
+            if (noFaceCount < 2) return;
+        } else noFaceCount = 0;
+        String li = lightIssue();
+        String tm = tiltMessage();
+        String msg;
+        if (fm != null) { msg = fm; okCount = 0; }
+        else if (tm != null) { msg = tm; okCount = 0; }
+        else if (li != null) { msg = li; okCount = 0; }
+        else { okCount++; msg = "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && okCount >= 3) { okCount = 0; autoShot(); return; } }
+        // announce a change in the number of faces (needs two matching readings in a row)
+        int nf = lastFaces.size();
+        if (nf == pendCount) pendRuns++; else { pendCount = nf; pendRuns = 1; }
+        if (pendRuns >= 2 && nf != lastAnnCount) {
+            boolean first = lastAnnCount == -1 && nf == 1;
+            lastAnnCount = nf;
+            if (nf >= 1 && !first) { say(facesDescription(), true); lastMsg = msg; return; }
+        }
+        boolean changed = !msg.equals(lastMsg);
+        boolean repeat = !msg.startsWith("تمام") && SystemClock.elapsedRealtime() - lastSpoken > 5000;
+        if (msg.startsWith("تمام") && changed) {
+            vibrate();
+            say(msg, false);
+            lastMsg = msg;
+        } else if (changed || repeat) {
+            if (!msg.startsWith("تمام")) { say(msg, false); }
+            lastMsg = msg;
+        }
+    }
+
+    void guideScene(boolean describe) {
+        String m = sceneMessage();
+        if (describe) { say(m == null ? "المشهد تمام، الإضاءة كويسة والموبايل ثابت" : m, true); return; }
+        String msg = m == null ? "تمام، المشهد مظبوط" : m;
+        boolean changed = !msg.equals(lastMsg);
+        boolean repeat = m != null && SystemClock.elapsedRealtime() - lastSpoken > 5000;
+        if (changed || repeat) {
+            if (m == null) { if (changed) { vibrate(); say(msg, false); } }
+            else say(msg, false);
+            lastMsg = msg;
+        }
+    }
+
+    void vibrate() {
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Exception e) {}
+    }
+
+    void zoom(int d) {
+        if (camera == null) return;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            if (!p.isZoomSupported()) { say("التقريب مش متاح هنا", true); return; }
+            int mz = p.getMaxZoom();
+            int unit = Math.max(1, mz / 5);
+            int n = Math.max(0, Math.min(5, zoomStep + d));
+            if (n == zoomStep) { say(d > 0 ? "ده أقصى تقريب" : "ده أقل تقريب", true); return; }
+            zoomStep = n;
+            p.setZoom(Math.min(mz, zoomStep * unit));
+            camera.setParameters(p);
+            say(zoomStep == 0 ? "من غير تقريب" : "تقريب " + zoomStep + " من 5", true);
+        } catch (Exception e) { say("تعذر تغيير التقريب", true); }
+    }
+
+    // countdown then photo
+    void startTimer(int secs) {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        if (recording) { say("وقّف التسجيل الأول", true); return; }
+        if (countdownRunning) { say("العد شغال", true); return; }
+        countdownRunning = true;
+        say("هصور بعد " + secs + " ثواني", true);
+        tick(secs - 1, secs);
+    }
+    void tick(int left, int total) {
+        ui.postDelayed(() -> {
+            if (!countdownRunning || camera == null) { countdownRunning = false; return; }
+            if (left <= 0) { countdownRunning = false; takePhoto(); return; }
+            if (left <= 3) say(String.valueOf(left), true);
+            tick(left - 1, total);
+        }, 1000);
+    }
+    void autoShot() {
+        if (countdownRunning || recording || camera == null) return;
+        if (SystemClock.elapsedRealtime() < autoCooldownUntil) return;
+        autoCooldownUntil = SystemClock.elapsedRealtime() + 9000;
+        countdownRunning = true;
+        say("الكادر مظبوط، ثبّت، هصور بعد تلاتة", true);
+        ui.postDelayed(() -> { if (countdownRunning) say("اتنين", true); }, 1500);
+        ui.postDelayed(() -> { if (countdownRunning) say("واحد", true); }, 2500);
+        ui.postDelayed(() -> { if (countdownRunning) { countdownRunning = false; takePhoto(); } }, 3500);
+    }
+
+    // recording monitor: time + mic level
+    final Runnable recTick = new Runnable() {
+        @Override public void run() {
+            if (!recording) return;
+            recSeconds++;
+            try {
+                int amp = recorder != null ? recorder.getMaxAmplitude() : 0;
+                if (recSeconds > 1) {
+                    if (amp < 700) lowAmpCount++; else lowAmpCount = 0;
+                    long now = SystemClock.elapsedRealtime();
+                    if (lowAmpCount >= 6 && now - lastMicWarn > 15000) {
+                        lastMicWarn = now; lowAmpCount = 0;
+                        say("مفيش صوت واضح، قرّب من الميكروفون أو اتأكد إنه مش مغطى", true);
+                    } else if (amp > 31000 && now - lastMicWarn > 8000) {
+                        lastMicWarn = now;
+                        say("الصوت عالي أوي، ابعد عن الميكروفون شوية", true);
+                    }
+                }
+            } catch (Exception e) {}
+            if (recSeconds % 60 == 0) say("مرّ " + (recSeconds / 60) + " دقيقة", false);
+            ui.postDelayed(this, 1000);
+        }
+    };
+    void sayRecTime() {
+        if (!recording) { say("مفيش تسجيل شغال", true); return; }
+        int m = recSeconds / 60, sec = recSeconds % 60;
+        say("مدة التسجيل " + (m > 0 ? m + " دقيقة و " : "") + sec + " ثانية", true);
+    }
+
+    void describeNow() {
+        if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        if (sceneMode) { analyzeSceneNow(); } else guide(true);
+    }
+    void analyzeSceneNow() { guideScene(true); }
+}
