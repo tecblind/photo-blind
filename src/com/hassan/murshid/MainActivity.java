@@ -75,6 +75,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; CheckBox chkShutter; String pendingShortcut = null; int shortcutTries = 0; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
     boolean motionOn = false, nightOn = false; Button btnMotion, btnNight; int[] prevLum = null; float motCx = 0.5f, motCy = 0.45f, motCov = 0; boolean motFound = false, motTooBig = false;
+    boolean autoVidOn = false; Button btnAutoVid; long autoVidCooldownUntil = 0;
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
@@ -117,6 +118,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         useFront = prefs.getBoolean("front", false);
         sceneMode = prefs.getBoolean("scene", false);
         nightOn = prefs.getBoolean("night", false);
+        autoVidOn = prefs.getBoolean("autovid", false);
         chkGuide.setChecked(prefs.getBoolean("guide", true));
         chkAuto.setChecked(prefs.getBoolean("auto", false));
         chkFlash.setChecked(prefs.getBoolean("flash", false));
@@ -141,6 +143,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         updateModeUi();
         updateMotionUi();
         updateNightUi();
+        updateAutoVidUi();
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int r = tts.setLanguage(new Locale("ar"));
@@ -285,6 +288,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnTrack = mkButton("التتبع الحي: مقفول", "التتبع الحي للوش. الموبايل يتابع الوش ويوجهك بصوت وإحساس: صوت بيتحرك يمين وشمال على حسب مكان الوش، ونغمة أعلى لو الوش فوق، وبيقولك كام تحرك الموبايل. الآن مقفول", v -> toggleTrack());
         btnMotion = mkButton("تتبع هدف متحرك: مقفول", "تتبع هدف متحرك زي شخص ماشي أو حيوان. يتابع الحركة ويقولك مكانها بنفس صوت التتبع الحي. لو وش ظهر يتابع الوش. الآن مقفول", v -> toggleMotion());
         btnNight = mkButton("وضع الليل: مقفول", "وضع الليل. في الإضاءة الضعيفة يقولك ثبّت إيدك ويستنى الموبايل يهدى قبل ما يصور. الآن مقفول", v -> toggleNight());
+        btnAutoVid = mkButton("تسجيل فيديو تلقائي: مقفول", "تسجيل فيديو تلقائي لما الكادر يتظبط والموبايل يثبت. يعلن ويعد تلاتة وبعدين يبدأ التسجيل لوحده. التسجيل يفضل شغال لحد ما توقفه بنفسك. الآن مقفول", v -> toggleAutoVid());
         btnUpdate = mkButton("فحص التحديث", "فحص وجود نسخة جديدة من فوتو بلايند. لو فيه نسخة بتتنزل وتتثبت فوق القديمة", v -> checkUpdate(true));
         btnVol = mkButton("زراير الصوت: زيادة صورة ونقص فيديو", "وظيفة زراير الصوت. الآن زيادة الصوت تصوّر صورة ونقص الصوت يبدأ أو يوقف فيديو. اضغط للتغيير", v -> cycleVol());
         chkCheck = new CheckBox(this);
@@ -342,10 +346,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2t = row(); row2t.addView(btnTrack, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2m = row(); row2m.addView(btnMotion, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2n = row(); row2n.addView(btnNight, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2av = row(); row2av.addView(btnAutoVid, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -903,6 +908,50 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnMotion.setContentDescription("تتبع هدف متحرك زي شخص ماشي أو حيوان. الآن " + (motionOn ? "شغال. اضغط لإيقافه" : "مقفول. اضغط لتشغيله"));
     }
 
+    void toggleAutoVid() {
+        autoVidOn = !autoVidOn;
+        prefs.edit().putBoolean("autovid", autoVidOn).apply();
+        updateAutoVidUi();
+        if (autoVidOn) { chkGuide.setChecked(true); lastMsg = ""; okCount = 0; }
+        say(autoVidOn ? "تسجيل الفيديو التلقائي شغال. لما الكادر يتظبط والموبايل يثبت هعلن وأعد تلاتة وأبدأ التسجيل لوحدي. التسجيل مش بيقف لوحده: وقّفه بزرار إيقاف التسجيل أو زرار الصوت" : "تسجيل الفيديو التلقائي اتقفل", true);
+    }
+
+    void updateAutoVidUi() {
+        btnAutoVid.setText(autoVidOn ? "تسجيل فيديو تلقائي: شغال" : "تسجيل فيديو تلقائي: مقفول");
+        btnAutoVid.setContentDescription("تسجيل فيديو تلقائي لما الكادر يتظبط والموبايل يثبت. الآن " + (autoVidOn ? "شغال. اضغط لإيقافه" : "مقفول. اضغط لتشغيله"));
+    }
+
+    // automatic video: announce, count down from three, wait for steadiness, then start recording
+    void autoVidStart() {
+        if (countdownRunning || recording || camera == null) return;
+        if (SystemClock.elapsedRealtime() < autoVidCooldownUntil) return;
+        autoVidCooldownUntil = SystemClock.elapsedRealtime() + 15000;
+        countdownRunning = true;
+        say("الكادر مظبوط وثابت، هبدأ تسجيل فيديو بعد تلاتة", true);
+        ui.postDelayed(() -> { if (countdownRunning) say("اتنين", true); }, 1500);
+        ui.postDelayed(() -> { if (countdownRunning) say("واحد", true); }, 2500);
+        ui.postDelayed(() -> { if (countdownRunning) startVidWhenSteady(); else countdownRunning = false; }, 3500);
+    }
+
+    void startVidWhenSteady() {
+        if (!countdownRunning || camera == null || recording) { countdownRunning = false; return; }
+        if (shakeLevel <= 0.35f) { countdownRunning = false; toggleVideo(); return; }
+        say("ثبّت إيدك", true);
+        final long t0 = SystemClock.elapsedRealtime();
+        final int[] calm = {0};
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!countdownRunning || camera == null || recording) { countdownRunning = false; return; }
+                boolean timeout = SystemClock.elapsedRealtime() - t0 > 7000;
+                if (shakeLevel <= 0.3f) calm[0]++; else calm[0] = 0;
+                if (calm[0] >= 3) { countdownRunning = false; toggleVideo(); return; }
+                if (timeout) { countdownRunning = false; say("الموبايل لسه بيهتز، هحاول تاني لما الكادر يتظبط", true); return; }
+                if (SystemClock.elapsedRealtime() - lastSpoken > 3500) say("ثبّت إيدك", true);
+                ui.postDelayed(this, 300);
+            }
+        }, 300);
+    }
+
     void toggleNight() {
         nightOn = !nightOn;
         prefs.edit().putBoolean("night", nightOn).apply();
@@ -1244,6 +1293,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
 
     void stopVideo(boolean announce) {
+        autoVidCooldownUntil = SystemClock.elapsedRealtime() + 30000;
         boolean ok = true;
         ui.removeCallbacks(recTick);
         try { recorder.stop(); } catch (RuntimeException e) { ok = false; }
@@ -1619,7 +1669,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (fm != null) { msg = fm; okCount = 0; }
         else if (tm != null) { msg = tm; okCount = 0; }
         else if (li != null) { msg = li; okCount = 0; }
-        else { okCount++; msg = (autoZoomOn && !groupOn) ? "تمام جاهز" : groupOn ? "تمام، الكل في الكادر، " + (lastFaces.size() == 1 ? "وش واحد" : lastFaces.size() + " وشوش") : "تمام، الكادر مظبوط"; if (chkAuto.isChecked() && !motionOn && okCount >= 3) { okCount = 0; autoShot(); return; } }
+        else { okCount++; msg = (autoZoomOn && !groupOn) ? "تمام جاهز" : groupOn ? "تمام، الكل في الكادر، " + (lastFaces.size() == 1 ? "وش واحد" : lastFaces.size() + " وشوش") : "تمام، الكادر مظبوط"; if (okCount >= 3 && autoVidOn) { okCount = 0; autoVidStart(); return; } if (chkAuto.isChecked() && !motionOn && okCount >= 3) { okCount = 0; autoShot(); return; } }
         // announce a change in the number of faces (needs two matching readings in a row)
         int nf = lastFaces.size();
         if (nf == pendCount) pendRuns++; else { pendCount = nf; pendRuns = 1; }
@@ -1743,4 +1793,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-                                                                         }
+            }
