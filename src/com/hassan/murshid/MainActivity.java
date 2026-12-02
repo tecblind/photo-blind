@@ -76,6 +76,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
     boolean motionOn = false, nightOn = false; Button btnMotion, btnNight; int[] prevLum = null; float motCx = 0.5f, motCy = 0.45f, motCov = 0; boolean motFound = false, motTooBig = false;
     boolean autoVidOn = false; Button btnAutoVid; long autoVidCooldownUntil = 0;
+    CheckBox chkAutoFlash, chkBurst; int burstN = 0;
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
@@ -129,6 +130,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkVib.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("vib", on).apply(); say(on ? "الاهتزاز شغال" : "الاهتزاز مقفول", true); });
         chkCheck.setChecked(prefs.getBoolean("pcheck", true));
         chkCheck.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("pcheck", on).apply(); say(on ? "فحص الصورة شغال" : "فحص الصورة مقفول", true); });
+        chkAutoFlash.setChecked(prefs.getBoolean("autoflash", false));
+        chkAutoFlash.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autoflash", on).apply(); applyAutoFlash(on); say(on ? "الفلاش التلقائي شغال. هيشتغل لوحده وقت التصوير لما المكان يبقى ضلمة" : "الفلاش التلقائي اتقفل", true); });
+        chkBurst.setChecked(prefs.getBoolean("burst", false));
+        chkBurst.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("burst", on).apply(); say(on ? "تصوير تلات لقطات شغال. كل ضغطة هتصور تلات لقطات ورا بعض وأحفظ الأوضح فيهم" : "تصوير تلات لقطات اتقفل", true); });
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
         chkShutter.setChecked(prefs.getBoolean("mute", false));
@@ -296,6 +301,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkCheck.setChecked(true);
         chkCheck.setTextColor(Color.WHITE);
         chkCheck.setTextSize(18);
+        chkAutoFlash = new CheckBox(this);
+        chkAutoFlash.setText("الفلاش التلقائي في الإضاءة الضعيفة");
+        chkAutoFlash.setChecked(false);
+        chkAutoFlash.setTextColor(Color.WHITE);
+        chkAutoFlash.setTextSize(18);
+        chkBurst = new CheckBox(this);
+        chkBurst.setText("تصوير 3 لقطات ورا بعض واختيار الأوضح");
+        chkBurst.setChecked(false);
+        chkBurst.setTextColor(Color.WHITE);
+        chkBurst.setTextSize(18);
         chkShutter = new CheckBox(this);
         chkShutter.setText("كتم صوت الغالق عند التصوير");
         chkShutter.setChecked(false);
@@ -350,7 +365,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -735,7 +750,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             p.setRotation(info.orientation % 360);
             boolean flashOk = p.getSupportedFlashModes() != null && p.getSupportedFlashModes().contains(Camera.Parameters.FLASH_MODE_TORCH);
             chkFlash.setEnabled(flashOk);
+            boolean autoFlashOk = p.getSupportedFlashModes() != null && p.getSupportedFlashModes().contains(Camera.Parameters.FLASH_MODE_AUTO);
+            chkAutoFlash.setEnabled(autoFlashOk);
             if (flashOk && chkFlash.isChecked()) p.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH);
+            else if (autoFlashOk && chkAutoFlash.isChecked()) p.setFlashMode(Camera.Parameters.FLASH_MODE_AUTO);
             if (p.isZoomSupported()) { int mz = p.getMaxZoom(); p.setZoom(Math.min(mz, zoomStep * Math.max(1, mz / 5))); }
             camera.setParameters(p);
             camera.setDisplayOrientation(90);
@@ -828,7 +846,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             Camera.Parameters p = camera.getParameters();
             List<String> m = p.getSupportedFlashModes();
             if (m == null || !m.contains(Camera.Parameters.FLASH_MODE_TORCH)) { say("الفلاش مش متاح في الكاميرا دي", true); return; }
-            p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            if (!on && chkAutoFlash.isChecked() && m.contains(Camera.Parameters.FLASH_MODE_AUTO)) p.setFlashMode(Camera.Parameters.FLASH_MODE_AUTO);
+            else p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            camera.setParameters(p);
+        } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
+    }
+
+    void applyAutoFlash(boolean on) {
+        if (camera == null) return;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            List<String> m = p.getSupportedFlashModes();
+            if (m == null || !m.contains(Camera.Parameters.FLASH_MODE_AUTO)) { if (on) say("الفلاش التلقائي مش متاح في الكاميرا دي", true); return; }
+            if (chkFlash.isChecked()) return; // the manual torch wins while it is on
+            p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_AUTO : Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(p);
         } catch (Exception e) { say("تعذر تغيير الفلاش", true); }
     }
@@ -1174,7 +1205,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
         shootNow();
     }
-    void shootNow() { retryN = 0; bestData = null; bestScore = -1; takePhotoOnce(); }
+    void shootNow() { retryN = 0; bestData = null; bestScore = -1; burstN = 0; takePhotoOnce(); }
 
     // quality: {mean brightness, sharpness (variance of Laplacian on ~600px gray image)}
     float[] photoQuality(byte[] d) {
@@ -1212,6 +1243,21 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 try { c.startPreview(); } catch (Exception e) {}
                 try { if (hwFaces) c.startFaceDetection(); } catch (Exception e) {}
                 try { c.setPreviewCallbackWithBuffer(previewCb); c.addCallbackBuffer(buf1); c.addCallbackBuffer(buf2); } catch (Exception e) {}
+                if (chkBurst.isChecked()) {
+                    float[] bq;
+                    try { bq = photoQuality(data); } catch (Throwable t) { bq = new float[]{128, 999}; }
+                    float bscore = bq[1] * (bq[0] < 45 || bq[0] > 225 ? 0.3f : 1f);
+                    if (bscore > bestScore) { bestScore = bscore; bestData = data; }
+                    burstN++;
+                    if (burstN < 3) {
+                        ui.postDelayed(() -> { if (camera != null && !recording) takePhotoOnce(); }, 600);
+                    } else {
+                        boolean ok = savePhoto(bestData != null ? bestData : data);
+                        burstN = 0; bestData = null; bestScore = -1;
+                        say(ok ? "صورت تلات لقطات وحفظت الأوضح فيهم" : "فشل حفظ الصورة", true);
+                    }
+                    return;
+                }
                 if (!chkCheck.isChecked()) {
                     boolean ok = savePhoto(data);
                     say(ok ? "تم التقاط الصورة وحفظها" : "فشل حفظ الصورة", true);
@@ -1793,4 +1839,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-            }
+                        }
