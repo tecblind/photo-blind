@@ -77,6 +77,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     boolean motionOn = false, nightOn = false; Button btnMotion, btnNight; int[] prevLum = null; float motCx = 0.5f, motCy = 0.45f, motCov = 0; boolean motFound = false, motTooBig = false;
     boolean autoVidOn = false; Button btnAutoVid; long autoVidCooldownUntil = 0;
     CheckBox chkAutoFlash, chkBurst; int burstN = 0;
+    CheckBox chkAutoFace; boolean hadFace = false; long faceLostAt = 0, autoFaceCooldownUntil = 0;
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
@@ -134,6 +135,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkAutoFlash.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autoflash", on).apply(); applyAutoFlash(on); say(on ? "الفلاش التلقائي شغال. هيشتغل لوحده وقت التصوير لما المكان يبقى ضلمة" : "الفلاش التلقائي اتقفل", true); });
         chkBurst.setChecked(prefs.getBoolean("burst", false));
         chkBurst.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("burst", on).apply(); say(on ? "تصوير تلات لقطات شغال. كل ضغطة هتصور تلات لقطات ورا بعض وأحفظ الأوضح فيهم" : "تصوير تلات لقطات اتقفل", true); });
+        chkAutoFace.setChecked(prefs.getBoolean("autoface", false));
+        chkAutoFace.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("autoface", on).apply(); if (on) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); } say(on ? "الالتقاط التلقائي عند ظهور شخص شغال. أول ما شخص يظهر في الكادر هقولك وأعد تلاتة وأصور" : "الالتقاط التلقائي عند ظهور شخص اتقفل", true); });
+        if (chkAutoFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
         chkShutter.setChecked(prefs.getBoolean("mute", false));
@@ -336,6 +340,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnZoomIn = mkButton("تقريب", "تقريب الصورة", v -> zoom(1));
         btnZoomOut = mkButton("تبعيد", "تبعيد الصورة", v -> zoom(-1));
         btnTime = mkButton("مدة التسجيل", "كام مدة التسجيل", v -> sayRecTime());
+        chkAutoFace = new CheckBox(this);
+        chkAutoFace.setText("التقاط تلقائي أول ما شخص يظهر في الكادر");
+        chkAutoFace.setTextColor(Color.WHITE);
+        chkAutoFace.setTextSize(18);
         chkAuto = new CheckBox(this);
         chkAuto.setText("التقاط تلقائي لما الكادر يتظبط");
         chkAuto.setTextColor(Color.WHITE);
@@ -365,7 +373,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -983,6 +991,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }, 300);
     }
 
+    // auto capture on person appearing: announce, count down from three, wait for steadiness, shoot
+    void autoFaceShot() {
+        if (countdownRunning || recording || camera == null) return;
+        countdownRunning = true;
+        say("ظهر شخص في الكادر، هصور بعد تلاتة، ثبّت", true);
+        ui.postDelayed(() -> { if (countdownRunning) say("اتنين", true); }, 1500);
+        ui.postDelayed(() -> { if (countdownRunning) say("واحد", true); }, 2500);
+        ui.postDelayed(() -> { if (countdownRunning) shootWhenSteady(); }, 3500);
+    }
+
     void toggleNight() {
         nightOn = !nightOn;
         prefs.edit().putBoolean("night", nightOn).apply();
@@ -1560,6 +1578,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             bmp.recycle();
         }
         lastFaces = faces;
+        // auto capture when a person appears: fire once when a face shows up after the frame was empty for a while
+        if (chkAutoFace.isChecked() && !countdownRunning && !recording && camera != null) {
+            long nowAF = SystemClock.elapsedRealtime();
+            if (!faces.isEmpty()) {
+                if (!hadFace && nowAF - faceLostAt >= 2500 && nowAF >= autoFaceCooldownUntil) {
+                    autoFaceCooldownUntil = nowAF + 12000;
+                    autoFaceShot();
+                }
+                hadFace = true;
+            } else if (hadFace) {
+                hadFace = false; faceLostAt = nowAF;
+            }
+        }
         // luminance inside the biggest face vs outside
         lastFaceLuma = 0; lastBgLuma = lastMean;
         float[] big = biggest(faces);
@@ -1839,4 +1870,4 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (sceneMode) { analyzeSceneNow(); } else guide(true);
     }
     void analyzeSceneNow() { guideScene(true); }
-                        }
+                                                                           }
