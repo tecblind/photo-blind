@@ -59,7 +59,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     boolean sceneMode = false;
     Uri lastMedia = null; String lastMediaType = null;
     File videoFile;
-    Button btnShare;
+    Button btnShare; Button btnDescImg; volatile boolean describing = false;
     Handler ui = new Handler(Looper.getMainLooper());
     SharedPreferences prefs;
     Button btnTimer, btnZoomIn, btnZoomOut, btnTime;
@@ -160,6 +160,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         });
         setupShortcuts();
         if (b == null) handleShortcutIntent(getIntent());
+        handleShareIntent(getIntent());
         refreshSettingsUi();
         updateModeUi();
         updateMotionUi();
@@ -349,6 +350,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         });
         btnTimer = mkButton("مؤقت التقاط 5 ثواني", "التقاط صورة بعد خمس ثواني مع عد تنازلي صوتي", v -> startTimer(5));
         btnShare = mkButton("مشاركة آخر صورة أو فيديو", "مشاركة آخر صورة أو فيديو تم حفظه", v -> shareLast());
+        btnDescImg = mkButton("وصف صورة بالإنترنت", "وصف صورة بالإنترنت. يوصف آخر صورة اتصورتها بالتطبيق، وأي صورة تعملها مشاركة من واتساب أو المعرض للتطبيق بيوصفها على طول بالعربي", v -> describeLast());
         btnZoomIn = mkButton("تقريب", "تقريب الصورة", v -> zoom(1));
         btnZoomOut = mkButton("تبعيد", "تبعيد الصورة", v -> zoom(-1));
         btnTime = mkButton("مدة التسجيل", "كام مدة التسجيل", v -> sayRecTime());
@@ -385,6 +387,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2c = row(); row2c.addView(btnTimer, w1()); row2c.addView(btnTime, w1());
         LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2f = row(); row2f.addView(btnDescImg, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2z = row(); row2z.addView(btnAutoZoom, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2t = row(); row2t.addView(btnTrack, new LinearLayout.LayoutParams(-1, -2));
@@ -394,7 +397,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row2f); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -657,6 +660,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         super.onNewIntent(i);
         setIntent(i);
         handleShortcutIntent(i);
+        handleShareIntent(i);
     }
 
     // ---------- settings ----------
@@ -1504,6 +1508,215 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         recorder = null;
         if (delete && videoFile != null) { videoFile.delete(); }
         videoFile = null;
+    }
+
+    // ---------- online photo description (free services, no keys) ----------
+    // primary: Qwen3-VL on a public Hugging Face demo space (ZeroGPU, free per-IP quota, Arabic answers)
+    // fallback: BLIP caption on a public CPU space (English) + free Google Translate endpoint to Arabic
+    void handleShareIntent(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+        String type = i.getType();
+        if (type == null || !type.startsWith("image/")) return;
+        Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+        i.setAction(null);
+        i.removeExtra(Intent.EXTRA_STREAM);
+        if (u == null) { say("وصلت مشاركة بس مفيش صورة فيها", true); return; }
+        say("وصلت صورة من المشاركة", true);
+        describeUri(u);
+    }
+
+    void describeLast() {
+        if (lastMedia == null || !"image/jpeg".equals(lastMediaType)) { say("مفيش صورة متصورة لسه في الجلسة دي", true); return; }
+        describeUri(lastMedia);
+    }
+
+    void describeUri(final Uri u) {
+        if (u == null) return;
+        if (describing) { say("لسه بوصف صورة، استنى لما أخلص", true); return; }
+        describing = true;
+        say("بوصف الصورة، ممكن ياخد لحد دقيقة أو أكتر", true);
+        new Thread(() -> {
+            String desc = null;
+            try {
+                byte[] jpg = loadScaledJpeg(u);
+                if (jpg != null) {
+                    desc = describeQwen(jpg);
+                    if (desc == null) {
+                        ui.post(() -> say("الخدمة الأولى مش متاحة دلوقتي، بجرب خدمة تانية أبسط", true));
+                        desc = describeBlipTranslated(jpg);
+                    }
+                }
+            } catch (Exception e) { desc = null; }
+            describing = false;
+            final String d = desc;
+            ui.post(() -> say(d != null ? d : "مقدرتش أوصف الصورة دلوقتي، اتأكد من النت وحاول تاني", true));
+        }).start();
+    }
+
+    byte[] loadScaledJpeg(Uri u) {
+        try {
+            ContentResolver cr = getContentResolver();
+            int orient = 0;
+            try (java.io.InputStream es = cr.openInputStream(u)) {
+                android.media.ExifInterface ex = new android.media.ExifInterface(es);
+                orient = ex.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL);
+            } catch (Exception e) {}
+            Bitmap bmp;
+            try (java.io.InputStream is = cr.openInputStream(u)) {
+                bmp = android.graphics.BitmapFactory.decodeStream(is);
+            }
+            if (bmp == null) return null;
+            if (orient == android.media.ExifInterface.ORIENTATION_ROTATE_90 || orient == android.media.ExifInterface.ORIENTATION_ROTATE_180 || orient == android.media.ExifInterface.ORIENTATION_ROTATE_270) {
+                android.graphics.Matrix mx = new android.graphics.Matrix();
+                mx.postRotate(orient == android.media.ExifInterface.ORIENTATION_ROTATE_90 ? 90 : orient == android.media.ExifInterface.ORIENTATION_ROTATE_180 ? 180 : 270);
+                Bitmap r = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), mx, false);
+                if (r != bmp) bmp.recycle();
+                bmp = r;
+            }
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int max = Math.max(w, h);
+            if (max > 768) {
+                float sc = 768f / max;
+                Bitmap s2 = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);
+                bmp.recycle(); bmp = s2;
+            }
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 80, bo);
+            bmp.recycle();
+            return bo.toByteArray();
+        } catch (Exception e) { return null; }
+    }
+
+    String describeQwen(byte[] jpg) {
+        try {
+            String b64 = android.util.Base64.encodeToString(jpg, android.util.Base64.NO_WRAP);
+            org.json.JSONArray data = new org.json.JSONArray();
+            data.put("Query");
+            data.put("صف هذه الصورة بالتفصيل باللغة العربية لشخص كفيف: اذكر الأشخاص وعددهم ومكانهم في الصورة، والأشياء المهمة حواليه، والألوان، وأي نص مقروء فيها. ابدأ بالوصف مباشرة.");
+            data.put(b64); data.put(400); data.put(90);
+            org.json.JSONObject body = new org.json.JSONObject();
+            body.put("data", data);
+            String ev = postJson("https://prithivmlmods-qwen3-vl-hf-demo.hf.space/gradio_api/call/run_understanding", body.toString());
+            if (ev == null) return null;
+            String eid = new org.json.JSONObject(ev).getString("event_id");
+            String sse = readSse("https://prithivmlmods-qwen3-vl-hf-demo.hf.space/gradio_api/call/run_understanding/" + eid, 180);
+            if (sse == null) return null;
+            org.json.JSONArray arr = new org.json.JSONArray(sse);
+            org.json.JSONObject o = new org.json.JSONObject(arr.getString(0));
+            String txt = o.optString("text", "").trim();
+            if (txt.isEmpty() || txt.contains("[ERROR]")) return null;
+            return txt;
+        } catch (Exception e) { return null; }
+    }
+
+    String describeBlipTranslated(byte[] jpg) {
+        try {
+            String up = multipartUpload("https://tonyassi-blip-image-captioning-large.hf.space/gradio_api/upload", jpg, "photo.jpg");
+            if (up == null) return null;
+            String path = new org.json.JSONArray(up).getString(0);
+            org.json.JSONObject img = new org.json.JSONObject();
+            img.put("path", path);
+            img.put("url", org.json.JSONObject.NULL);
+            img.put("size", org.json.JSONObject.NULL);
+            img.put("orig_name", "photo.jpg");
+            img.put("mime_type", "image/jpeg");
+            img.put("is_stream", false);
+            img.put("meta", new org.json.JSONObject().put("_type", "gradio.FileData"));
+            org.json.JSONArray data = new org.json.JSONArray();
+            data.put(img); data.put(5); data.put(60);
+            org.json.JSONObject body = new org.json.JSONObject();
+            body.put("data", data);
+            String ev = postJson("https://tonyassi-blip-image-captioning-large.hf.space/gradio_api/call/predict", body.toString());
+            if (ev == null) return null;
+            String eid = new org.json.JSONObject(ev).getString("event_id");
+            String sse = readSse("https://tonyassi-blip-image-captioning-large.hf.space/gradio_api/call/predict/" + eid, 150);
+            if (sse == null) return null;
+            String caption = new org.json.JSONArray(sse).getString(0);
+            int cut = caption.indexOf("\n\u23f1");
+            if (cut >= 0) caption = caption.substring(0, cut);
+            caption = caption.trim();
+            if (caption.isEmpty()) return null;
+            String tr = httpGet("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ar&dt=t&q=" + java.net.URLEncoder.encode(caption, "UTF-8"));
+            if (tr == null) return null;
+            org.json.JSONArray seg = new org.json.JSONArray(tr).getJSONArray(0);
+            StringBuilder ar = new StringBuilder();
+            for (int i = 0; i < seg.length(); i++) ar.append(seg.getJSONArray(i).getString(0));
+            String out = ar.toString().trim();
+            return out.isEmpty() ? null : out;
+        } catch (Exception e) { return null; }
+    }
+
+    String postJson(String url, String json) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("User-Agent", "PhotoBlind");
+            c.setDoOutput(true);
+            c.setConnectTimeout(15000); c.setReadTimeout(30000);
+            OutputStream os = c.getOutputStream();
+            os.write(json.getBytes("UTF-8")); os.close();
+            if (c.getResponseCode() != 200) return null;
+            return readAll(c.getInputStream());
+        } catch (Exception e) { return null; }
+    }
+
+    String httpGet(String url) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setRequestProperty("User-Agent", "PhotoBlind");
+            c.setConnectTimeout(15000); c.setReadTimeout(20000);
+            if (c.getResponseCode() != 200) return null;
+            return readAll(c.getInputStream());
+        } catch (Exception e) { return null; }
+    }
+
+    String readAll(java.io.InputStream in) throws Exception {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] bf = new byte[8192]; int n;
+        while ((n = in.read(bf)) > 0) bo.write(bf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    // read a Gradio SSE stream: return the data payload of the first "complete" event, null on error/timeout
+    String readSse(String url, int timeoutSec) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setRequestProperty("User-Agent", "PhotoBlind");
+            c.setConnectTimeout(15000); c.setReadTimeout(timeoutSec * 1000);
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+            String line, evt = "";
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("event: ")) evt = line.substring(7).trim();
+                else if (line.startsWith("data: ")) {
+                    if (evt.equals("complete")) { br.close(); return line.substring(6).trim(); }
+                    if (evt.equals("error")) { br.close(); return null; }
+                }
+            }
+            br.close();
+        } catch (Exception e) {}
+        return null;
+    }
+
+    String multipartUpload(String url, byte[] bytes, String filename) {
+        try {
+            String bnd = "----pb" + Long.toHexString(System.nanoTime());
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bnd);
+            c.setRequestProperty("User-Agent", "PhotoBlind");
+            c.setDoOutput(true);
+            c.setConnectTimeout(15000); c.setReadTimeout(60000);
+            OutputStream os = c.getOutputStream();
+            String head = "--" + bnd + "\r\nContent-Disposition: form-data; name=\"files\"; filename=\"" + filename + "\"\r\nContent-Type: image/jpeg\r\n\r\n";
+            os.write(head.getBytes("UTF-8"));
+            os.write(bytes);
+            os.write(("\r\n--" + bnd + "--\r\n").getBytes("UTF-8"));
+            os.close();
+            if (c.getResponseCode() != 200) return null;
+            return readAll(c.getInputStream());
+        } catch (Exception e) { return null; }
     }
 
     void shareLast() {
