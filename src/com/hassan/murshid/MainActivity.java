@@ -197,11 +197,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         };
         android.content.IntentFilter inf = new android.content.IntentFilter("com.hassan.murshid.INSTALL_RESULT");
         registerReceiver(installReceiver, inf, Context.RECEIVER_NOT_EXPORTED);
-        ui.postDelayed(() -> checkUpdate(false), 5000);
+        ui.postDelayed(() -> checkUpdate(false), 3500);
     }
 
     // ---------- update check (GitHub releases of tecblind/photo-blind) ----------
     android.content.BroadcastReceiver installReceiver;
+    long lastAutoCheck = 0; boolean updDialogShown = false;
     static final String REL_API = "https://api.github.com/repos/tecblind/photo-blind/releases/latest";
 
     static int[] parseVer(String v) {
@@ -220,8 +221,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     void checkUpdate(boolean manual) {
         if (updating) { if (manual) say("التحديث شغال", true); return; }
         long now = System.currentTimeMillis();
-        if (!manual && now - prefs.getLong("lastUpd", 0) < 6L * 3600 * 1000) return;
-        prefs.edit().putLong("lastUpd", now).apply();
+        if (!manual && now - lastAutoCheck < 60000) return;
+        lastAutoCheck = now;
         if (manual) say("بفحص التحديث", true);
         new Thread(() -> {
             try {
@@ -250,12 +251,32 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                     return;
                 }
                 if (!url.startsWith("https://github.com/tecblind/photo-blind/")) throw new Exception("bad url");
-                ui.post(() -> say("فيه نسخة جديدة " + fTag.replace("v", "") + ". هنزّلها دلوقتي", true));
-                downloadAndInstall(fUrl);
+                ui.post(() -> showUpdateDialog(fTag.replace("v", ""), fUrl));
             } catch (Exception e) {
                 if (manual) ui.post(() -> say("تعذر فحص التحديث، اتأكد من النت", true));
             }
         }).start();
+    }
+
+    void showUpdateDialog(final String ver, final String url) {
+        if (updDialogShown || isFinishing() || !resumed) return;
+        if (recording) { return; }
+        updDialogShown = true;
+        String msg = "فيه نسخة جديدة من فوتو بلايند، رقم " + ver + ". تثبّت التحديث دلوقتي؟";
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+            .setTitle("تحديث جديد")
+            .setMessage(msg)
+            .setPositiveButton("تثبيت التحديث الآن", (d, w) -> {
+                updDialogShown = false;
+                say("بنزّل التحديث، استنى", true);
+                new Thread(() -> {
+                    try { downloadAndInstall(url); } catch (Exception e) { updating = false; ui.post(() -> say("تعذر تنزيل التحديث، اتأكد من النت", true)); }
+                }).start();
+            })
+            .setNegativeButton("بعدين", (d, w) -> { updDialogShown = false; say("تمام، هسألك المرة الجاية", true); })
+            .setOnCancelListener(d -> updDialogShown = false)
+            .create();
+        try { dlg.show(); say(msg + " اضغط تثبيت التحديث الآن أو بعدين", true); } catch (Exception e) { updDialogShown = false; }
     }
 
     void downloadAndInstall(String url) throws Exception {
