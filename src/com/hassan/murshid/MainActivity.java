@@ -83,6 +83,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
+    static final int REQ_BT = 12;
+    CheckBox chkKeepOn; Button btnLight;
+    volatile float lux = -1; volatile long luxAt = 0;
+    boolean btStarting = false, scoOn = false; String micDesc = "";
+    android.content.BroadcastReceiver scoRx = null;
+    long lastLightWarn = 0; int badLightN = 0;
 
     FrameLayout root;
     SurfaceView surface;
@@ -152,6 +158,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (chkAutoFace.isChecked()) { hadFace = false; faceLostAt = SystemClock.elapsedRealtime(); }
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
+        chkKeepOn.setChecked(prefs.getBoolean("keepon", true));
+        chkKeepOn.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("keepon", on).apply(); applyKeepOn(); say(on ? "الشاشة هتفضل مفتوحة وأنت جوه التطبيق" : "الشاشة ممكن تقفل لوحدها زي العادة", true); });
         chkShutter.setChecked(prefs.getBoolean("mute", false));
         chkShutter.setOnCheckedChangeListener((c, on) -> {
             prefs.edit().putBoolean("mute", on).apply();
@@ -339,6 +347,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkRecSound.setChecked(false);
         chkRecSound.setTextColor(Color.WHITE);
         chkRecSound.setTextSize(18);
+        chkKeepOn = new CheckBox(this);
+        chkKeepOn.setText("إبقاء الشاشة مفتوحة وأنت داخل التطبيق");
+        chkKeepOn.setChecked(true);
+        chkKeepOn.setTextColor(Color.WHITE);
+        chkKeepOn.setTextSize(18);
+        btnLight = mkButton("قيّم الإضاءة", "قيّم الإضاءة. يقولك الإضاءة حواليك كويسة ولا ضعيفة ولا قوية أوي", v -> say(lightReport(), true));
         chkVib = new CheckBox(this);
         chkVib.setText("الاهتزاز في التتبع الحي");
         chkVib.setChecked(true);
@@ -388,6 +402,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2d = row(); row2d.addView(btnZoomIn, w1()); row2d.addView(btnZoomOut, w1());
         LinearLayout row2e = row(); row2e.addView(btnShare, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2f = row(); row2f.addView(btnDescImg, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row2l = row(); row2l.addView(btnLight, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2b = row(); row2b.addView(btnMode, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2z = row(); row2z.addView(btnAutoZoom, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2t = row(); row2t.addView(btnTrack, new LinearLayout.LayoutParams(-1, -2));
@@ -397,7 +412,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row2f); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row2f); panel.addView(row2l); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkKeepOn, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -721,7 +736,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             Sensor g = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE), a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             if (g != null) sm.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
             if (a != null) sm.registerListener(this, a, SensorManager.SENSOR_DELAY_UI);
+            Sensor lt = sm.getDefaultSensor(Sensor.TYPE_LIGHT);
+            if (lt != null) sm.registerListener(this, lt, SensorManager.SENSOR_DELAY_NORMAL);
         }
+        applyKeepOn();
         if (oel == null) oel = new android.view.OrientationEventListener(this, SensorManager.SENSOR_DELAY_UI) {
             @Override public void onOrientationChanged(int deg) {
                 if (deg == ORIENTATION_UNKNOWN) return;
@@ -734,9 +752,22 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         } else if (surfaceReady) {
             openCamera();
         }
+        if (hasPerms() && android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != PackageManager.PERMISSION_GRANTED && !prefs.getBoolean("btasked", false)) {
+            prefs.edit().putBoolean("btasked", true).apply();
+            say("هيطلب إذن البلوتوث عشان نسجل بميكروفون السماعة. اضغط سماح", true);
+            requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT"}, REQ_BT);
+        }
+    }
+
+    void applyKeepOn() {
+        try {
+            if (chkKeepOn != null && chkKeepOn.isChecked()) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Exception e) {}
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == REQ_BT) { return; }
         if (hasPerms()) {
             if (surfaceReady && resumed) openCamera();
         } else {
@@ -749,6 +780,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (oel != null) oel.disable();
         if (sm != null) sm.unregisterListener(this);
         if (recording) stopVideo(false);
+        btStarting = false; releaseSco();
         closeCamera();
         super.onPause();
     }
@@ -1394,8 +1426,68 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (recording) stopVideo(true); else startVideo();
     }
 
+    boolean btOutputConnected() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS | AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || (android.os.Build.VERSION.SDK_INT >= 31 && t == 26)) return true;
+            }
+        } catch (Exception e) {}
+        return false;
+    }
+    android.media.AudioDeviceInfo btMicDevice() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || (android.os.Build.VERSION.SDK_INT >= 31 && t == 26)) return d;
+            }
+        } catch (Exception e) {}
+        return null;
+    }
+    void releaseSco() {
+        try { if (scoRx != null) unregisterReceiver(scoRx); } catch (Exception e) {}
+        scoRx = null;
+        if (scoOn) {
+            try { ((AudioManager) getSystemService(Context.AUDIO_SERVICE)).stopBluetoothSco(); } catch (Exception e) {}
+            scoOn = false;
+        }
+    }
     void startVideo() {
         if (camera == null) { say("الكاميرا لسه مفتحتش", true); return; }
+        if (btStarting) return;
+        boolean btPerm = android.os.Build.VERSION.SDK_INT < 31 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED;
+        if (btOutputConnected() && btPerm) {
+            btStarting = true;
+            say("سماعة البلوتوث متوصلة، بجهز الميكروفون بتاعها", true);
+            final AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            scoRx = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    if (!btStarting) return;
+                    int st = i.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
+                    if (st == AudioManager.SCO_AUDIO_STATE_CONNECTED) { scoOn = true; finishBtStart(); }
+                }
+            };
+            try {
+                registerReceiver(scoRx, new android.content.IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
+                am.startBluetoothSco();
+            } catch (Exception e) { scoRx = null; btStarting = false; doStartVideo(); return; }
+            ui.postDelayed(() -> { if (btStarting) finishBtStart(); }, 4000);
+            return;
+        }
+        if (btOutputConnected() && !btPerm) say("مفيش إذن البلوتوث، هسجل بميكروفون الموبايل", true);
+        doStartVideo();
+    }
+    void finishBtStart() {
+        if (!btStarting) return;
+        btStarting = false;
+        if (!scoOn) say("السماعة مردتش، هسجل بميكروفون الموبايل", true);
+        doStartVideo();
+    }
+
+    void doStartVideo() {
+        if (camera == null) { releaseSco(); return; }
         try {
             File dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
             if (dir != null && !dir.exists()) dir.mkdirs();
@@ -1404,7 +1496,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             camera.unlock();
             recorder = new MediaRecorder();
             recorder.setCamera(camera);
-            recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+            android.media.AudioDeviceInfo btDev = scoOn ? btMicDevice() : null;
+            if (scoOn) {
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+                if (btDev != null) { try { recorder.setPreferredDevice(btDev); } catch (Exception e) {} }
+                micDesc = "بميكروفون السماعة";
+            } else {
+                recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+                // voice focus: narrow pickup toward the subject in front of the camera (hints, device may ignore them)
+                try { recorder.setPreferredMicrophoneDirection(useFront ? 1 : 2); } catch (Throwable e) {}
+                try { recorder.setPreferredMicrophoneFieldDimension(1.0f); } catch (Throwable e) {}
+                micDesc = "بميكروفون الموبايل المركّز على اللي قدام الكاميرا";
+            }
             recorder.setVideoSource(MediaRecorder.VideoSource.CAMERA);
             recorder.setProfile(videoProfile());
             recorder.setOutputFile(videoFile.getAbsolutePath());
@@ -1417,10 +1520,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             ui.postDelayed(recTick, 1000);
             btnVideo.setText("إيقاف التسجيل");
             btnVideo.setContentDescription("إيقاف تسجيل الفيديو");
-            sayRec(trackOn ? (recSoundOK() ? "بدأ التسجيل، التتبع الحي شغال" : "بدأ التسجيل، التتبع الحي بالاهتزاز بس") : "بدأ التسجيل");
+            badLightN = 0; lastLightWarn = 0;
+            sayRec(trackOn ? (recSoundOK() ? "بدأ التسجيل، التتبع الحي شغال" : "بدأ التسجيل، التتبع الحي بالاهتزاز بس") : "بدأ التسجيل " + micDesc);
             trackWarned = false;
         } catch (Exception e) {
             cleanupRecorder(true);
+            releaseSco();
             try { camera.lock(); } catch (Exception x) {}
             say("تعذر بدء التسجيل", true);
         }
@@ -1434,6 +1539,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         try { recorder.stop(); } catch (RuntimeException e) { ok = false; }
         try { recorder.reset(); recorder.release(); } catch (Exception e) {}
         recorder = null;
+        releaseSco();
         final File f = videoFile;
         videoFile = null;
         recording = false;
@@ -1737,6 +1843,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             gyroSum += (float) Math.sqrt(e.values[0]*e.values[0] + e.values[1]*e.values[1] + e.values[2]*e.values[2]);
             gyroN++;
             shakeLevel = 0.9f * shakeLevel + 0.1f * (float) Math.sqrt(e.values[0]*e.values[0] + e.values[1]*e.values[1] + e.values[2]*e.values[2]);
+        } else if (e.sensor.getType() == Sensor.TYPE_LIGHT) {
+            lux = e.values[0]; luxAt = SystemClock.elapsedRealtime();
         } else if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
             gAx = 0.8f * gAx + 0.2f * e.values[0];
             gAy = 0.8f * gAy + 0.2f * e.values[1];
@@ -2049,12 +2157,29 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         return b;
     }
 
+    boolean luxFresh() { return lux >= 0 && SystemClock.elapsedRealtime() - luxAt < 4000; }
+    boolean frameFresh() { return !recording && SystemClock.elapsedRealtime() - lastAnalysis < 4000; }
+    // lighting judged from the phone's light sensor (real room light) plus the camera picture when it is fresh
     String lightIssue() {
-        if (lastMean < 50) return "الإضاءة ضعيفة، افتح نور أو شغّل الفلاش";
-        if (lastMean > 205) return "الإضاءة قوية أوي";
-        if (lastFaceLuma > 0 && lastBgLuma > 90 && lastFaceLuma < lastBgLuma * 0.6f) return "النور جاي من ورا، لف ناحية النور";
-        if (lastFaceLuma > 0 && lastFaceLuma < 55) return "الوش مضلم، زوّد النور";
+        boolean lf = luxFresh(), ff = frameFresh();
+        float lx = lux;
+        boolean weak = (lf && lx < 20) || (ff && lastMean < 40 && (!lf || lx < 150));
+        boolean strong = (lf && lx > 25000) || (ff && lastMean > 215 && (!lf || lx > 3000));
+        if (weak) return "الإضاءة ضعيفة، افتح نور أو شغّل الفلاش";
+        if (strong) return "الإضاءة قوية أوي";
+        if (ff && lastFaceLuma > 0 && lastBgLuma > 90 && lastFaceLuma < lastBgLuma * 0.6f) return "النور جاي من ورا، لف ناحية النور";
+        if (ff && lastFaceLuma > 0 && lastFaceLuma < 55 && (!lf || lx < 300)) return "الوش مضلم، زوّد النور";
         return null;
+    }
+    String lightReport() {
+        String li = lightIssue();
+        String lv = "";
+        if (luxFresh()) {
+            float lx = lux;
+            lv = lx < 10 ? "المكان ضلمة" : lx < 50 ? "الإضاءة ضعيفة" : lx < 25000 ? "الإضاءة كويسة" : "الإضاءة قوية أوي";
+        } else if (!frameFresh()) lv = "مش قادر أقيس الإضاءة دلوقتي";
+        else lv = lastMean < 40 ? "الصورة غامقة" : lastMean > 215 ? "الصورة فاتحة أوي" : "الإضاءة كويسة";
+        return lv + (li != null ? ". " + li : ". مفيش مشكلة في الإضاءة");
     }
 
     // returns the guidance sentence for the current state (null = all good)
@@ -2231,6 +2356,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 trackWarned = true;
                 try { Vibrator vv = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); if (vv != null) vv.vibrate(VibrationEffect.createWaveform(new long[]{0, 200, 120, 200, 120, 200}, -1)); } catch (Exception e) {}
                 if (recSoundOK()) sayRec("التتبع مش شغال أثناء التسجيل على التليفون ده");
+            }
+            if (recSeconds % 5 == 0) {
+                String li = luxFresh() ? lightIssue() : null;
+                if (li != null) badLightN++; else badLightN = 0;
+                long nowL = SystemClock.elapsedRealtime();
+                if (badLightN >= 2 && nowL - lastLightWarn > 20000) {
+                    lastLightWarn = nowL;
+                    try { Vibrator vv = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE); if (vv != null) vv.vibrate(VibrationEffect.createWaveform(new long[]{0, 400, 150, 400}, -1)); } catch (Exception e) {}
+                    if (recSoundOK()) sayRec(li);
+                }
             }
             if (recSeconds % 60 == 0) say("مرّ " + (recSeconds / 60) + " دقيقة", false);
             ui.postDelayed(this, 1000);
