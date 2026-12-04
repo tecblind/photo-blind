@@ -72,7 +72,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     Button btnMode;
     SensorManager sm;
-    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol; CheckBox chkShutter; String pendingShortcut = null; int shortcutTries = 0; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
+    float shakeLevel = 0; boolean selfieOn = false; boolean selfiePrevFront = false; Button btnSelfie, btnGroup, btnAutoZoom, btnTrack; boolean trackOn = false; Button btnUpdate, btnVol, btnCrash; CheckBox chkShutter; String pendingShortcut = null; int shortcutTries = 0; Button btnGallery; boolean galleryOpen = false; LinearLayout galleryView; android.widget.TextView galInfo; android.widget.ImageView galImg; ScrollView svPanel; List<Object[]> gal = new ArrayList<>(); int galIdx = 0; CheckBox chkVib, chkCheck, chkRecSound; boolean bypassRec = false; boolean trackWarned = false; int retryN = 0; byte[] bestData = null; float bestScore = -1; int volMode = 0; long lastVib = 0; volatile boolean updating = false; float lastSeenCx = 0.5f; boolean wasFace = false; long lastBeep = 0; volatile boolean beepBusy = false; boolean autoZoomOn = false; long lastZoomAt = 0; boolean groupOn = false;
     float gyroSum = 0; int gyroN = 0; float gAx = 0, gAy = 9.8f;
     boolean motionOn = false, nightOn = false; Button btnMotion, btnNight; int[] prevLum = null; float motCx = 0.5f, motCy = 0.45f, motCov = 0; boolean motFound = false, motTooBig = false;
     boolean autoVidOn = false; Button btnAutoVid; long autoVidCooldownUntil = 0;
@@ -84,7 +84,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     static final String TELEGRAM = "https://t.me/tecblind";
     static final int REQ_PERM = 11;
     static final int REQ_BT = 12;
-    CheckBox chkKeepOn; Button btnLight;
+    static boolean crashHandlerInstalled = false;
+    CheckBox chkKeepOn, chkCloud; Button btnLight;
     volatile float lux = -1; volatile long luxAt = 0;
     boolean btStarting = false, scoOn = false; String micDesc = "";
     android.content.BroadcastReceiver scoRx = null;
@@ -127,6 +128,24 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     @Override
     protected void onCreate(Bundle b) {
+        if (!crashHandlerInstalled) {
+            crashHandlerInstalled = true;
+            final android.content.Context appCtx = getApplicationContext();
+            final Thread.UncaughtExceptionHandler prevH = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
+                try {
+                    java.io.File d = appCtx.getExternalFilesDir(null);
+                    if (d != null) {
+                        java.io.File lf = new java.io.File(d, "photoblind-crash.log");
+                        if (lf.length() > 200000) lf.delete();
+                        java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(lf, true));
+                        pw.println("=== " + new java.util.Date() + " thread " + t.getName());
+                        ex.printStackTrace(pw); pw.close();
+                    }
+                } catch (Throwable x) {}
+                if (prevH != null) prevH.uncaughtException(t, ex);
+            });
+        }
         super.onCreate(b);
         buildUi();
         prefs = getSharedPreferences("murshid", MODE_PRIVATE);
@@ -159,6 +178,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkRecSound.setChecked(prefs.getBoolean("recsound", false));
         chkRecSound.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("recsound", on).apply());
         chkKeepOn.setChecked(prefs.getBoolean("keepon", true));
+        chkCloud.setChecked(prefs.getBoolean("cloudok", false));
+        chkCloud.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("cloudok", on).apply(); say(on ? "تمام، وصف الصورة هيبعت الصور لسيرفرات خارجية" : "اتقفل. الصور مش هتتبعت لأي سيرفر من غير ما أسألك", true); });
         chkKeepOn.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean("keepon", on).apply(); applyKeepOn(); say(on ? "الشاشة هتفضل مفتوحة وأنت جوه التطبيق" : "الشاشة ممكن تقفل لوحدها زي العادة", true); });
         chkShutter.setChecked(prefs.getBoolean("mute", false));
         chkShutter.setOnCheckedChangeListener((c, on) -> {
@@ -341,6 +362,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         btnNight = mkButton("وضع الليل: مقفول", "وضع الليل. في الإضاءة الضعيفة يقولك ثبّت إيدك ويستنى الموبايل يهدى قبل ما يصور. الآن مقفول", v -> toggleNight());
         btnAutoVid = mkButton("تسجيل فيديو تلقائي: مقفول", "تسجيل فيديو تلقائي لما الكادر يتظبط والموبايل يثبت. يعلن ويعد تلاتة وبعدين يبدأ التسجيل لوحده. التسجيل يفضل شغال لحد ما توقفه بنفسك. الآن مقفول", v -> toggleAutoVid());
         btnUpdate = mkButton("فحص التحديث", "فحص وجود نسخة جديدة من فوتو بلايند. لو فيه نسخة بتتنزل وتتثبت فوق القديمة", v -> checkUpdate(true));
+        btnCrash = mkButton("ابعت ملف الأعطال", "لو التطبيق قفل لوحده، الزرار ده بيجهز ملف الأعطال ويفتح قائمة الإرسال عشان تبعته", v -> shareCrashLog());
         btnVol = mkButton("زراير الصوت: زيادة صورة ونقص فيديو", "وظيفة زراير الصوت. الآن زيادة الصوت تصوّر صورة ونقص الصوت يبدأ أو يوقف فيديو. اضغط للتغيير", v -> cycleVol());
         chkCheck = new CheckBox(this);
         chkCheck.setText("فحص الصورة بعد التصوير وإعادة التصوير لو وحشة");
@@ -368,6 +390,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         chkRecSound.setChecked(false);
         chkRecSound.setTextColor(Color.WHITE);
         chkRecSound.setTextSize(18);
+        chkCloud = new CheckBox(this);
+        chkCloud.setText("السماح بإرسال الصور لسيرفرات خارجية عشان وصف الصورة");
+        chkCloud.setTextColor(Color.WHITE);
+        chkCloud.setTextSize(18);
         chkKeepOn = new CheckBox(this);
         chkKeepOn.setText("إبقاء الشاشة مفتوحة وأنت داخل التطبيق");
         chkKeepOn.setChecked(true);
@@ -433,7 +459,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         LinearLayout row2g = row(); row2g.addView(btnGroup, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row2s = row(); row2s.addView(btnSelfie, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row3 = row(); row3.addView(chkGuide, w1()); row3.addView(chkFlash, w1());
-        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row2f); panel.addView(row2l); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkKeepOn, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
+        panel.addView(row1); panel.addView(row2); panel.addView(row2b); panel.addView(row2s); panel.addView(row2g); panel.addView(row2t); panel.addView(row2m); panel.addView(row2n); panel.addView(row2av); panel.addView(row2z); panel.addView(row2c); panel.addView(row2d); panel.addView(row2e); panel.addView(row2f); panel.addView(row2l); panel.addView(row3); panel.addView(chkAuto, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoVidFace, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkDist, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCheck, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkAutoFlash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkBurst, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnVol, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkVib, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkRecSound, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkKeepOn, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkCloud, new LinearLayout.LayoutParams(-1, -2)); panel.addView(chkShutter, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnGallery, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnUpdate, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnCrash, new LinearLayout.LayoutParams(-1, -2)); panel.addView(btnTelegram, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this); svPanel = sv;
         sv.addView(panel);
@@ -736,10 +762,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (!force && now - lastSpoken < 2200) return;
         lastSpoken = now;
         AccessibilityManager am = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
-        if (am != null && am.isEnabled() && am.isTouchExplorationEnabled()) {
-            root.announceForAccessibility(s);
-        } else if (ttsReady) {
+        if (ttsReady) {
             tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "m");
+        } else if (am != null && am.isEnabled() && am.isTouchExplorationEnabled()) {
+            root.announceForAccessibility(s);
         }
     }
 
@@ -751,7 +777,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     @Override protected void onResume() {
         super.onResume();
-        resumed = true;
+        resumed = true; camRetries = 0;
         sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sm != null) {
             Sensor g = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE), a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -808,6 +834,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
     @Override protected void onDestroy() {
         trackOn = false;
+        try { analysisExec.shutdownNow(); } catch (Exception e) {}
         try { if (installReceiver != null) unregisterReceiver(installReceiver); } catch (Exception e) {}
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
@@ -888,11 +915,27 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             btnSwitch.setContentDescription("تبديل الكاميرا بين الخلفية والأمامية. الآن " + (useFront ? "الأمامية" : "الخلفية"));
             lastMsg = ""; noFaceCount = 0; okCount = 0; lastSceneFaceAt = 0;
             applyShutter();
+            camRetries = 0;
         } catch (Exception e) {
             closeCamera();
-            say("تعذر فتح الكاميرا", true);
+            if (camRetries < 3) {
+                camRetries++;
+                if (camRetries == 1) say("بحاول أفتح الكاميرا تاني", true);
+                ui.postDelayed(() -> {
+                    if (resumed && surfaceReady && camera == null) {
+                        openCamera();
+                    } else {
+                        camRetries = 0;
+                        say("تعذر فتح الكاميرا. اقفل التطبيق وافتحه تاني", true);
+                    }
+                }, 1000);
+            } else {
+                camRetries = 0;
+                say("تعذر فتح الكاميرا. اقفل التطبيق وافتحه تاني", true);
+            }
         }
     }
+    int camRetries = 0;
 
     // rotation tag for saved photos/videos: follows how the phone is actually held
     int captureRotation() {
@@ -1657,9 +1700,39 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         describeUri(lastMedia);
     }
 
-    void describeUri(final Uri u) {
-        if (u == null) return;
-        if (describing) { say("لسه بوصف صورة، استنى لما أخلص", true); return; }
+    // one-time warning before any photo leaves the phone
+    boolean cloudDlgOpen = false;
+    void askCloudConsent(final Uri u) {
+        if (cloudDlgOpen || isFinishing()) return;
+        cloudDlgOpen = true;
+        final String msg = "تنبيه: وصف الصورة بيبعت الصورة عن طريق النت لسيرفرات مجانية تبع ناس تانية، وهي هاجينج فيس وخدمة ترجمة جوجل. إحنا مش بنتحكم فيها، وممكن الصورة تتشاف أو تتخزن عندهم. متستخدمش الميزة دي مع صور خاصة. تسمح؟";
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+            .setTitle("إرسال الصورة لسيرفر خارجي")
+            .setMessage(msg)
+            .setPositiveButton("موافق وابعت", (d, w) -> {
+                cloudDlgOpen = false;
+                prefs.edit().putBoolean("cloudok", true).apply();
+                if (chkCloud != null) chkCloud.setChecked(true);
+                describeUri(u);
+            })
+            .setNeutralButton("موافق المرة دي بس", (d, w) -> { cloudDlgOpen = false; sendDescribeOnce(u); })
+            .setNegativeButton("لأ، متبعتش", (d, w) -> { cloudDlgOpen = false; say("تمام، الصورة مش هتتبعت لأي سيرفر", true); })
+            .setOnCancelListener(d -> { cloudDlgOpen = false; say("اتلغى، الصورة مش هتتبعت", true); })
+            .create();
+        try { dlg.show(); say(msg + " اضغط موافق وابعت، أو موافق المرة دي بس، أو لأ", true); } catch (Exception e) { cloudDlgOpen = false; }
+    }
+
+    void sendDescribeOnce(Uri u) {
+        prefs.edit().putBoolean("cloudok", true).apply();
+        boolean started;
+        try { started = describeUri(u); } finally { prefs.edit().putBoolean("cloudok", false).apply(); }
+        if (!started && u == null) say("مفيش صورة أبعتها", true);
+    }
+
+    boolean describeUri(final Uri u) {
+        if (u == null) return false;
+        if (describing) { say("لسه بوصف صورة، استنى لما أخلص", true); return false; }
+        if (!prefs.getBoolean("cloudok", false)) { askCloudConsent(u); return false; }
         describing = true;
         say("بوصف الصورة، ممكن ياخد لحد دقيقة أو أكتر", true);
         new Thread(() -> {
@@ -1678,6 +1751,40 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             final String d = desc;
             ui.post(() -> say(d != null ? d : "مقدرتش أوصف الصورة دلوقتي، اتأكد من النت وحاول تاني", true));
         }).start();
+        return true;
+    }
+
+    // crash log: stays in the app's own folder, copied to Downloads only when the user asks to send it
+    android.net.Uri crashLogUri() throws Exception {
+        java.io.File d = getExternalFilesDir(null);
+        java.io.File f = (d == null) ? null : new java.io.File(d, "photoblind-crash.log");
+        if (f == null || !f.exists() || f.length() == 0) return null;
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "photoblind-crash.txt");
+        cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        android.net.Uri out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+        if (out == null) return null;
+        java.io.InputStream in = new java.io.FileInputStream(f);
+        java.io.OutputStream os = getContentResolver().openOutputStream(out);
+        byte[] bf = new byte[8192]; int n;
+        while ((n = in.read(bf)) > 0) os.write(bf, 0, n);
+        in.close(); os.close();
+        return out;
+    }
+
+    void shareCrashLog() {
+        try {
+            android.net.Uri u = crashLogUri();
+            if (u == null) { say("مفيش أعطال مسجلة", true); return; }
+            Intent sh = new Intent(Intent.ACTION_SEND).setType("text/plain");
+            sh.putExtra(Intent.EXTRA_STREAM, u);
+            sh.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(sh, "ابعت ملف الأعطال"));
+            say("اختار واتساب أو تليجرام تبعت ملف الأعطال", true);
+        } catch (Exception e) {
+            say("مقدرتش أجهز ملف الأعطال", true);
+        }
     }
 
     byte[] loadScaledJpeg(Uri u) {
@@ -2000,16 +2107,41 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     float lastMean = 128, lastFaceLuma = 0, lastBgLuma = 0;
     List<float[]> lastFaces = new ArrayList<>();
 
+    // analysis runs on a worker thread (pixel loop + software face detection).
+    // Everything that touches shared state or the UI is done back on the main thread in analyzeDecide.
+    final java.util.concurrent.ExecutorService analysisExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+    volatile boolean analysisBusy = false;
+    byte[] analysisBuf = null;
+
     void analyze(byte[] nv21) {
-        if (galleryOpen) return;
+        if (galleryOpen || analysisBusy) return;
         final int W = previewW, H = previewH;
+        if (W <= 0 || H <= 0 || nv21 == null || nv21.length < W * H * 3 / 2) return;
+        if (analysisBuf == null || analysisBuf.length != nv21.length) analysisBuf = new byte[nv21.length];
+        System.arraycopy(nv21, 0, analysisBuf, 0, nv21.length);
+        final byte[] frame = analysisBuf;
+        final boolean front = useFront;
+        final int rot = deviceRot;
+        final long nowT = SystemClock.elapsedRealtime();
+        final List<float[]> hwList = new ArrayList<>(hwFaceList);
+        final boolean hwOk = hwFaces && nowT - hwFaceTime < 1500 && !hwList.isEmpty();
+        analysisBusy = true;
+        try {
+            analysisExec.execute(() -> {
+                try { analyzeWork(frame, W, H, front, rot, hwOk, hwList, nowT); }
+                catch (Throwable t) { analysisBusy = false; }
+            });
+        } catch (Exception e) { analysisBusy = false; }
+    }
+
+    void analyzeWork(byte[] nv21, final int W, final int H, final boolean front, final int rot, final boolean hwOk, final List<float[]> hwList, final long nowT) {
         final int step = 4;
         final int dw = H / step / 2 * 2; // rotated width
         final int dh = W / step;         // rotated height
-        short[] px = new short[dw * dh];
-        int[] lum = new int[dw * dh];
-        if (skinMask == null || skinMask.length != dw * dh) skinMask = new byte[dw * dh];
-        long sum = 0;
+        final short[] px = new short[dw * dh];
+        final int[] lum = new int[dw * dh];
+        final byte[] skin = new byte[dw * dh];
+        long sumL = 0;
         for (int sy = 0; sy < H / step * step && sy / step < dw; sy++) {
             if (sy % step != 0) continue;
             for (int sx = 0; sx < W / step * step; sx++) {
@@ -2018,32 +2150,26 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
                 int x2 = dw - 1 - (sy / step); // rotate 90 CW
                 int y2 = sx / step;
                 if (x2 < 0 || x2 >= dw || y2 >= dh) continue;
-                if (useFront) x2 = dw - 1 - x2; // mirror to match the preview
+                if (front) x2 = dw - 1 - x2; // mirror to match the preview
                 px[y2 * dw + x2] = (short) (((y >> 3) << 11) | ((y >> 2) << 5) | (y >> 3));
                 lum[y2 * dw + x2] = y;
                 int ci = W * H + (sy / 2) * W + (sx & ~1);
                 int vv = nv21[ci] & 0xFF, uu = nv21[ci + 1] & 0xFF;
-                skinMask[y2 * dw + x2] = (byte) ((uu >= 80 && uu <= 120 && vv >= 133 && vv <= 173) ? 1 : 0);
-                sum += y;
+                skin[y2 * dw + x2] = (byte) ((uu >= 80 && uu <= 120 && vv >= 133 && vv <= 173) ? 1 : 0);
+                sumL += y;
             }
         }
-        lastMean = sum / (float) (dw * dh);
+        final float mean = sumL / (float) (dw * dh);
 
-        if (motionOn) computeMotion(lum, dw, dh);
         List<float[]> faces = new ArrayList<>();
-        long nowT = SystemClock.elapsedRealtime();
-        boolean hwOk = false;
-        if (hwFaces && nowT - hwFaceTime < 1500 && !hwFaceList.isEmpty()) {
-            faces.addAll(hwFaceList);
-            hwOk = true;
-        }
+        if (hwOk) faces.addAll(hwList);
         if (!hwOk) {
             // software fallback, also when the hardware detector misses: the detector only
             // finds upright faces, so try the rotation matching how the phone is held first,
             // then the other rotations, so a sideways or upside-down face is still found
             Bitmap bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.RGB_565);
             bmp.copyPixelsFromBuffer(ShortBuffer.wrap(px));
-            int expected = ((deviceRot + 45) / 90) % 4;
+            int expected = ((rot + 45) / 90) % 4;
             int[] order = {expected, 0, 1, 2, 3};
             for (int oi = 0; oi < order.length; oi++) {
                 int r = order[oi];
@@ -2076,6 +2202,21 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
             }
             bmp.recycle();
         }
+        final List<float[]> fFaces = faces;
+        final long fSum = sumL;
+        final int fdw = dw, fdh = dh;
+        ui.post(() -> {
+            analysisBusy = false;
+            if (!resumed || camera == null || W != previewW || H != previewH) return;
+            try { analyzeDecide(fFaces, lum, fSum, fdw, fdh, mean, skin, nowT); } catch (Exception e) {}
+        });
+    }
+
+    void analyzeDecide(List<float[]> faces, int[] lum, long sum, int dw, int dh, float mean, byte[] skin, long nowT) {
+        if (galleryOpen) return;
+        skinMask = skin;
+        lastMean = mean;
+        if (motionOn) computeMotion(lum, dw, dh);
         lastFaces = faces;
         if (sceneMode) {
             // scene mode now detects faces too, so the appearance triggers work when filming other people
